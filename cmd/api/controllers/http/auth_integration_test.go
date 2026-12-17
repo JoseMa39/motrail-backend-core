@@ -1,0 +1,127 @@
+package http
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	domain "github.com/JoseMa39/motrail-backend-core/internal/domain/identity"
+	persistence "github.com/JoseMa39/motrail-backend-core/internal/infrastructure/persistence/mongodb"
+	"github.com/JoseMa39/motrail-backend-core/internal/usecases/access"
+	"github.com/JoseMa39/motrail-backend-core/internal/usecases/identity"
+	"github.com/JoseMa39/motrail-backend-core/internal/usecases/organizations"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+type fakeMail struct{ link string }
+
+func (m *fakeMail) SendRegistration(_ context.Context, _, link string) error {
+	m.link = link
+	return nil
+}
+
+type fakeGoogle struct{ nonce, verifier string }
+
+func (g *fakeGoogle) URL(state, nonce, verifier string) string {
+	g.nonce, g.verifier = nonce, verifier
+	return "https://example.test/authorize?state=" + state
+}
+func (g *fakeGoogle) Exchange(_ context.Context, code, nonce, verifier string) (domain.Principal, error) {
+	if code != "fixture-code" || g.nonce != nonce || g.verifier != verifier {
+		return domain.Principal{}, fmt.Errorf("invalid Google fixture")
+	}
+	return domain.Principal{UserID: "google:fixture", VerifiedEmail: "google@example.test"}, nil
+}
+
+func TestAuthWithMongoDB(t *testing.T) {
+	uri := os.Getenv("MOTRAIL_TEST_MONGODB_URI")
+	if uri == "" {
+		t.Skip("set MOTRAIL_TEST_MONGODB_URI for integration")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	client, err := mongo.Connect(options.Client().ApplyURI(uri))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Disconnect(ctx)
+	db := client.Database(fmt.Sprintf("motrail_http_test_%d", time.Now().UnixNano()))
+	defer db.Drop(ctx)
+	if err = persistence.ApplySchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	store := persistence.Store{DB: db}
+	scope := access.Scope{Store: store}
+	sender, google := &fakeMail{}, &fakeGoogle{}
+	router := NewRouter(nil)
+	const origin = "https://motrail.example.test"
+	AuthRoutes{Auth: identity.Authentication{Accounts: identity.Service{Scope: scope}, Tokens: persistence.Tokens{Store: store}},
+		Organizations: organizations.Service{Scope: scope}, Origin: origin, Mail: sender, Google: google}.Register(router)
+
+	call := func(method, path, data, requestOrigin string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
+		t.Helper()
+		request := httptest.NewRequest(method, path, strings.NewReader(data))
+		request.Header.Set("Content-Type", "application/json")
+		request.Header.Set("Origin", requestOrigin)
+		if cookie != nil {
+			request.AddCookie(cookie)
+		}
+		reply := httptest.NewRecorder()
+		router.ServeHTTP(reply, request)
+		if reply.Code != status {
+			t.Fatalf("%s %s: got %d, want %d (%s)", method, path, reply.Code, status, reply.Body.String())
+		}
+		return reply
+	}
+	call("POST", "/v1/auth/register", `{"email":"new@example.test"}`, "https://other.example.test", nil, 403)
+	call("POST", "/v1/auth/register", `{"email":"new@example.test"}`, origin, nil, 202)
+	link, err := url.Parse(sender.link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(map[string]string{"token": strings.TrimPrefix(link.Fragment, "token="), "password": "long synthetic password"})
+	signup := call("POST", "/v1/auth/register/complete", string(body), origin, nil, 204)
+	cookie := signup.Result().Cookies()[0]
+	if !cookie.Secure || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode {
+		t.Fatal("session cookie is missing attributes")
+	}
+	call("POST", "/v1/auth/register/complete", string(body), origin, nil, 400)
+	call("POST", "/v1/auth/login", `{"email":"new@example.test","password":"wrong password"}`, origin, nil, 401)
+	login := call("POST", "/v1/auth/login", `{"email":"new@example.test","password":"long synthetic password"}`, origin, nil, 204)
+	session := login.Result().Cookies()[0]
+	organization := `{"name":"Synthetic workshop","requestId":"c6b7cd8d-b46e-4331-b125-b06442183165"}`
+	call("POST", "/v1/organizations", organization, origin, nil, 401)
+	call("POST", "/v1/organizations", organization, origin, session, 201)
+	call("POST", "/v1/organizations", organization, origin, session, 201)
+	profile := call("GET", "/v1/auth/session", "", origin, session, 200)
+	if strings.Count(profile.Body.String(), "Synthetic workshop") != 1 {
+		t.Fatal(profile.Body.String())
+	}
+	call("POST", "/v1/auth/logout", "{}", origin, session, 204)
+	call("GET", "/v1/auth/session", "", origin, session, 401)
+	redirect := call("GET", "/v1/auth/google", "", origin, nil, 303)
+	authURL, err := url.Parse(redirect.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	oauth := redirect.Result().Cookies()[0]
+	bad := call("GET", "/v1/auth/google/callback?state=wrong&code=fixture-code", "", origin, oauth, 303)
+	if !strings.HasSuffix(bad.Header().Get("Location"), "/login?error=google") {
+		t.Fatal("mismatched state accepted")
+	}
+	callback := "/v1/auth/google/callback?code=fixture-code&state=" + authURL.Query().Get("state")
+	success := call("GET", callback, "", origin, oauth, 303)
+	if !strings.HasSuffix(success.Header().Get("Location"), "/onboarding") {
+		t.Fatal("Google fixture did not authenticate")
+	}
+	call("GET", callback, "", origin, oauth, 303)
+	call("GET", "/v1/auth/session", "", origin, success.Result().Cookies()[1], 200)
+}

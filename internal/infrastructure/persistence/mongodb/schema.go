@@ -82,12 +82,21 @@ func EnsureSchema(ctx context.Context, db *mongo.Database) error {
 	return nil
 }
 
-const schemaVersion = 1
+const schemaVersion = 2
 
 func ApplySchema(ctx context.Context, db *mongo.Database) error {
 	if err := EnsureSchema(ctx, db); err != nil {
 		return err
 	}
+	for _, collection := range []string{"authTickets", "authSessions"} {
+		if _, err := db.Collection(collection).Indexes().CreateOne(ctx, mongo.IndexModel{
+			Keys:    bson.D{{Key: "expiresat", Value: 1}},
+			Options: options.Index().SetName("authentication_expiry").SetExpireAfterSeconds(0),
+		}); err != nil {
+			return err
+		}
+	}
+
 	_, err := db.Collection("schemaVersions").UpdateOne(ctx, bson.M{"_id": "b00"}, bson.M{"$set": bson.M{"version": schemaVersion}}, options.UpdateOne().SetUpsert(true))
 	return err
 }

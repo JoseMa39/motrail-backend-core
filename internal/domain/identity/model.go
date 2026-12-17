@@ -35,6 +35,7 @@ type Membership struct {
 type User struct {
 	ID, Name, Email string
 	Verified        bool
+	PasswordHash    string `json:"-"`
 	Organizations   []Membership
 	Version         int64
 }

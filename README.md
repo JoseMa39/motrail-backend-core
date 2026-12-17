@@ -39,3 +39,13 @@ Set `MOTRAIL_MONGODB_URI` and `MOTRAIL_MONGODB_DATABASE` for schema setup and ru
 ## HTTP surface
 
 Active routes are `GET /health/live` and `GET /health/ready`. Readiness checks MongoDB and the installed schema version. Protected contracts are documented in [API.md](API.md).
+
+## Account onboarding
+
+Configure `MOTRAIL_APP_ORIGIN` to the exact frontend origin. In development, the frontend Vite configuration proxies `/v1` to the backend on port 8080. Open the frontend on the configured host and port. In deployment, serve the SPA and reverse-proxy the API on the same HTTPS origin.
+
+- Create a Google OAuth web client and authorize `{origin}/v1/auth/google/callback` as its redirect URI. Set `MOTRAIL_GOOGLE_CLIENT_ID` and `MOTRAIL_GOOGLE_CLIENT_SECRET`. The client uses Google OIDC with authorization code, state, nonce and PKCE.
+- Set `MOTRAIL_SMTP_ADDRESS`, `MOTRAIL_SMTP_USERNAME`, `MOTRAIL_SMTP_PASSWORD` and `MOTRAIL_SMTP_FROM` for email registration. The adapter uses implicit TLS. Registration sends a single-use link so the verified recipient can set their password.
+- Apply the schema with `docker compose run --rm api schema` before restarting. Schema version 2 adds TTL indexes for sessions and verification tickets. Existing user and membership documents are preserved.
+
+MongoDB `users` remains the global identity collection. Email credentials use salted Argon2id hashes. Linked invitations and role memberships continue to refer to the MotRail account ID. Google accounts are keyed by provider subject. Accounts are never merged automatically by email. Password recovery and explicit account linking are future work. The rate limiter is process-local, and deployed reverse proxies need an explicit trusted-proxy and rate-limit configuration before a public rollout.

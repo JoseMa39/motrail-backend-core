@@ -1,6 +1,21 @@
-# B00 protected API contracts
+# B00 API contracts
 
-These contracts describe the future Gin adapters for B00 use cases. Protected routes require a trusted server principal before registration.
+When onboarding is configured, the backend exposes the following routes on the frontend origin. The cookie-based session identifies the actor.
+
+| Method | Path | Purpose |
+|---|---|---|
+| GET | /v1/auth/google | Start Google OIDC |
+| GET | /v1/auth/google/callback | Verify the Google response and create a session |
+| POST | /v1/auth/register | Email a single-use registration link |
+| POST | /v1/auth/register/complete | Set a password with the verification token and create a session |
+| POST | /v1/auth/login | Authenticate with email and password |
+| POST | /v1/auth/logout | Delete the active session |
+| GET | /v1/auth/session | Read the current user email and scoped organization summaries |
+| POST | /v1/organizations | Create an organization owned by the authenticated account |
+
+Organization creation accepts `name` and `requestId` (UUID). Retry the same operation with the same request ID. Cookie-bearing mutations require the configured Origin.
+
+## Future protected administration routes
 
 | Method | Path | Purpose |
 |---|---|---|

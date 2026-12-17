@@ -51,13 +51,16 @@ func run(args []string) error {
 	if err := persistence.CheckSchema(startup, db); err != nil {
 		return errors.New("MongoDB schema check failed; verify connectivity and run api schema if setup is pending")
 	}
-	stop()
 	router := transport.NewRouter(func(ctx context.Context) error {
 		if err := client.Ping(ctx, nil); err != nil {
 			return err
 		}
 		return persistence.CheckSchema(ctx, db)
 	})
+	if err := registerAuth(startup, router, db); err != nil {
+		return err
+	}
+	stop()
 	return server.Run(shutdown, cfg.Address, router)
 }
 func main() {
