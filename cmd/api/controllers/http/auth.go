@@ -245,7 +245,7 @@ func (a AuthRoutes) session(c *gin.Context) {
 		fail(c, err)
 		return
 	}
-	page, err := a.Organizations.ListOrganizations(c.Request.Context(), p, "")
+	page, err := a.Organizations.ListOrganizations(c.Request.Context(), p, c.Query("after"))
 	if err != nil {
 		fail(c, err)
 		return
@@ -254,7 +254,7 @@ func (a AuthRoutes) session(c *gin.Context) {
 	for _, item := range page.Items {
 		items = append(items, gin.H{"id": item.OrganizationID, "name": item.Name, "role": item.Role})
 	}
-	c.JSON(200, gin.H{"email": p.VerifiedEmail, "organizations": items})
+	c.JSON(200, gin.H{"email": p.VerifiedEmail, "organizations": items, "nextCursor": page.Next})
 }
 func (a AuthRoutes) createOrganization(c *gin.Context) {
 	p, err := a.principal(c)

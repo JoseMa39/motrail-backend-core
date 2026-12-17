@@ -49,3 +49,9 @@ Accounts with organization administration permissions can list, send and revoke 
 | POST | /v1/organizations/{organizationId}/invitations/{invitationId}/revoke |
 
 The frontend invitation link survives Google sign-in and email sign-up. The server restricts the continuation to the caller's MotRail origin and the invitation route. SMTP uses the existing onboarding configuration.
+
+### Authenticated workspace entry
+
+- `GET /v1/auth/session?after=<cursor>` returns the authenticated email, a page of accessible organizations and a `nextCursor`. An empty cursor ends pagination.
+- `GET /v1/organizations/{organizationId}/workshops?after=<cursor>` lists active workshops and their effective roles. Organizations outside the caller's access return 404.
+- `POST /v1/organizations/{organizationId}/workshops` accepts `name` and a UUID `requestId`. Organization owners and admins can create a workshop. Successful creation and safe retries return 201 with `id`. The API authorizes the operation and persists the workshop and audit event transactionally.

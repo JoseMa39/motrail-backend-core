@@ -145,6 +145,18 @@ func TestAuthWithMongoDB(t *testing.T) {
 	orgID := sessionData.Organizations[0].ID
 	orgPath := "/v1/organizations/" + orgID
 	googleCookie := success.Result().Cookies()[1]
+	workshopRoute := orgPath + "/workshops"
+	workshop := `{"name":"Synthetic first workshop","requestId":"c6b7cd8d-b46e-4331-b125-b06442183167"}`
+	call("POST", workshopRoute, workshop, origin, nil, 401)
+	call("POST", workshopRoute, workshop, origin, googleCookie, 400)
+	call("POST", workshopRoute, workshop, "https://other.example.test", ownerCookie, 403)
+	call("POST", workshopRoute, workshop, origin, ownerCookie, 201)
+	call("POST", workshopRoute, workshop, origin, ownerCookie, 201)
+	listed := call("GET", workshopRoute, "", origin, ownerCookie, 200)
+	if strings.Count(listed.Body.String(), "Synthetic first workshop") != 1 {
+		t.Fatal(listed.Body.String())
+	}
+	call("GET", workshopRoute, "", origin, googleCookie, 404)
 	payload := `{"email":"google@example.test","role":"admin","requestId":"c6b7cd8d-b46e-4331-b125-b06442183166"}`
 	call("POST", orgPath+"/invitations", payload, origin, googleCookie, 400)
 	invitation := call("POST", orgPath+"/invitations", payload, origin, ownerCookie, 201)

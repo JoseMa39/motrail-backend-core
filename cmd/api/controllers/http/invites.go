@@ -7,8 +7,10 @@ import (
 	"errors"
 	"net/url"
 	"regexp"
+	"strings"
 
 	d "github.com/JoseMa39/motrail-backend-core/internal/domain/identity"
+	org "github.com/JoseMa39/motrail-backend-core/internal/domain/organizations"
 	"github.com/JoseMa39/motrail-backend-core/internal/usecases/workshops"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -48,7 +50,8 @@ func withContinuation(path, value string) string {
 	return u.String()
 }
 func (a AuthRoutes) inviteRoutes(group *gin.RouterGroup, limit gin.HandlerFunc) {
-	group.GET("/organizations/:organizationId/workshops", a.invitationWorkshops)
+	group.GET("/organizations/:organizationId/workshops", a.listWorkshops)
+	group.POST("/organizations/:organizationId/workshops", limit, a.createWorkshop)
 	group.GET("/organizations/:organizationId/workshops/:workshopId", a.invitationWorkshop)
 	group.GET("/organizations/:organizationId/invitations", a.listInvitations)
 	group.POST("/organizations/:organizationId/invitations", limit, a.sendInvitation)
@@ -56,7 +59,7 @@ func (a AuthRoutes) inviteRoutes(group *gin.RouterGroup, limit gin.HandlerFunc) 
 	group.POST("/organizations/:organizationId/invitations/:invitationId/accept", limit, a.acceptInvitation)
 	group.POST("/organizations/:organizationId/invitations/:invitationId/revoke", limit, a.revokeInvitation)
 }
-func (a AuthRoutes) invitationWorkshops(c *gin.Context) {
+func (a AuthRoutes) listWorkshops(c *gin.Context) {
 	p, err := a.principal(c)
 	if err != nil {
 		fail(c, err)
@@ -64,6 +67,10 @@ func (a AuthRoutes) invitationWorkshops(c *gin.Context) {
 	}
 	service := workshops.Service{Scope: a.Organizations.Scope}
 	page, err := service.ListWorkshops(c.Request.Context(), p, c.Param("organizationId"), c.Query("after"), false)
+	if errors.Is(err, d.ErrNotFound) {
+		c.JSON(404, gin.H{"code": "not_found"})
+		return
+	}
 	if err != nil {
 		fail(c, err)
 		return
@@ -74,6 +81,32 @@ func (a AuthRoutes) invitationWorkshops(c *gin.Context) {
 	}
 	c.JSON(200, gin.H{"items": items, "nextCursor": page.Next})
 }
+func (a AuthRoutes) createWorkshop(c *gin.Context) {
+	principal, err := a.principal(c)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	var input struct{ Name, RequestID string }
+	if !bind(c, &input) {
+		return
+	}
+	request, err := uuid.Parse(input.RequestID)
+	if err != nil || len(input.RequestID) != 36 {
+		fail(c, d.ErrInvalid)
+		return
+	}
+	organizationID := c.Param("organizationId")
+	digest := sha256.Sum256([]byte("workshop:" + organizationID + ":" + principal.UserID + ":" + request.String()))
+	id := hex.EncodeToString(digest[:16])
+	service := workshops.Service{Scope: a.Organizations.Scope}
+	if err := service.SaveWorkshop(c.Request.Context(), principal, id, organizationID, id, org.Profile{Name: strings.TrimSpace(input.Name)}, true); err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(201, gin.H{"id": id})
+}
+
 func (a AuthRoutes) invitationWorkshop(c *gin.Context) {
 	p, err := a.principal(c)
 	if err != nil {
