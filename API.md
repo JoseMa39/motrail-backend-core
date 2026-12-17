@@ -55,3 +55,12 @@ The frontend invitation link survives Google sign-in and email sign-up. The serv
 - `GET /v1/auth/session?after=<cursor>` returns the authenticated email, a page of accessible organizations and a `nextCursor`. An empty cursor ends pagination.
 - `GET /v1/organizations/{organizationId}/workshops?after=<cursor>` lists active workshops and their effective roles. Organizations outside the caller's access return 404.
 - `POST /v1/organizations/{organizationId}/workshops` accepts `name` and a UUID `requestId`. Organization owners and admins can create a workshop. Successful creation and safe retries return 201 with `id`. The API authorizes the operation and persists the workshop and audit event transactionally.
+
+### Team directory and workshop assignments
+
+- `GET /v1/organizations/{organizationId}/team?after=<cursor>` lists organization members for owners and admins.
+- `GET /v1/organizations/{organizationId}/workshops/{workshopId}/team?after=<cursor>` lists members visible within that workshop. Managers can only access the scoped directory allowed by the workshop policy.
+- Both list endpoints return `items` and `nextCursor`. Each item carries `id`, `name`, `organizationRole`, scoped `role`, and `active`.
+- `POST /v1/organizations/{organizationId}/workshops/{workshopId}/team/{memberId}` accepts a UUID `requestId`, a workshop `role`, and a boolean `active`. It returns 204 after an authorized assignment or revocation. The use case rechecks organization membership, workshop scope and the requested role before writing.
+
+The team display name uses the stored name where present and falls back to the account email within the authorized team directory.

@@ -51,6 +51,9 @@ func withContinuation(path, value string) string {
 }
 func (a AuthRoutes) inviteRoutes(group *gin.RouterGroup, limit gin.HandlerFunc) {
 	group.GET("/organizations/:organizationId/workshops", a.listWorkshops)
+	group.GET("/organizations/:organizationId/team", a.team)
+	group.GET("/organizations/:organizationId/workshops/:workshopId/team", a.team)
+	group.POST("/organizations/:organizationId/workshops/:workshopId/team/:memberId", limit, a.saveAssignment)
 	group.POST("/organizations/:organizationId/workshops", limit, a.createWorkshop)
 	group.GET("/organizations/:organizationId/workshops/:workshopId", a.invitationWorkshop)
 	group.GET("/organizations/:organizationId/invitations", a.listInvitations)

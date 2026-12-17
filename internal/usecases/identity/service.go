@@ -7,14 +7,16 @@ import (
 	organizations "github.com/JoseMa39/motrail-backend-core/internal/domain/organizations"
 	workshops "github.com/JoseMa39/motrail-backend-core/internal/domain/workshops"
 	"github.com/JoseMa39/motrail-backend-core/internal/usecases/access"
+	"strings"
 	"time"
 )
 
 type Service struct{ access.Scope }
 type TeamMember struct {
-	ID, Name string
-	Role     domain.Role
-	Active   bool
+	ID, Name         string
+	OrganizationRole domain.Role
+	Role             domain.Role
+	Active           bool
 }
 type InvitationView struct {
 	ID        string      `json:"id"`
@@ -143,10 +145,12 @@ func (s Service) Team(ctx context.Context, p domain.Principal, orgID, workshopID
 			}
 			for _, target := range users {
 				targetRole := policy.OrganizationRole(target, org)
+				organizationRole := targetRole
 				active := targetRole != ""
 				if workshopID == "" && targetRole == "" {
 					parent, _ := target.Membership(orgID)
 					targetRole = parent.Role
+					organizationRole = targetRole
 				}
 				if workshopID != "" && targetRole == domain.Member {
 					if role == domain.Manager && target.ID == user.ID {
@@ -169,7 +173,11 @@ func (s Service) Team(ctx context.Context, p domain.Principal, orgID, workshopID
 					page.Next = page.Items[access.PageSize-1].ID
 					return nil
 				}
-				page.Items = append(page.Items, TeamMember{ID: target.ID, Name: target.Name, Role: targetRole, Active: active})
+				name := strings.TrimSpace(target.Name)
+				if name == "" {
+					name = target.Email
+				}
+				page.Items = append(page.Items, TeamMember{ID: target.ID, Name: name, Role: targetRole, OrganizationRole: organizationRole, Active: active})
 			}
 			if len(users) < access.PageSize {
 				return nil

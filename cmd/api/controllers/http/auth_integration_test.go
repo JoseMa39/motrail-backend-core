@@ -157,6 +157,21 @@ func TestAuthWithMongoDB(t *testing.T) {
 		t.Fatal(listed.Body.String())
 	}
 	call("GET", workshopRoute, "", origin, googleCookie, 404)
+	call("GET", orgPath+"/team", "", origin, nil, 401)
+	call("GET", orgPath+"/team", "", origin, googleCookie, 400)
+	team := call("GET", orgPath+"/team", "", origin, ownerCookie, 200)
+	if !strings.Contains(team.Body.String(), `"organizationRole":"owner"`) ||
+		!strings.Contains(team.Body.String(), `"name":"new@example.test"`) {
+		t.Fatal(team.Body.String())
+	}
+	var workshopsPage struct{ Items []struct{ ID string } }
+	if err := json.Unmarshal(listed.Body.Bytes(), &workshopsPage); err != nil || len(workshopsPage.Items) != 1 {
+		t.Fatalf("unexpected workshops: %s (%v)", listed.Body.String(), err)
+	}
+	scopedTeam := workshopRoute + "/" + workshopsPage.Items[0].ID + "/team"
+	call("GET", scopedTeam, "", origin, ownerCookie, 200)
+	call("POST", scopedTeam+"/outside", `{"role":"manager","active":true,"requestId":"c6b7cd8d-b46e-4331-b125-b06442183168"}`, origin, googleCookie, 400)
+
 	payload := `{"email":"google@example.test","role":"admin","requestId":"c6b7cd8d-b46e-4331-b125-b06442183166"}`
 	call("POST", orgPath+"/invitations", payload, origin, googleCookie, 400)
 	invitation := call("POST", orgPath+"/invitations", payload, origin, ownerCookie, 201)
