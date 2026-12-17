@@ -72,6 +72,19 @@ func TestReplicaSetAccess(t *testing.T) {
 		require(t, store.Write(ctx, func(tx app.Transaction) error { return tx.SaveUser(identity) }))
 	}
 
+	selfService := d.Principal{UserID: "new-subject", VerifiedEmail: "NEW@EXAMPLE.TEST"}
+	wantError(t, identityService.RegisterAccount(ctx, d.Principal{UserID: "unverified"}), d.ErrUnauthenticated)
+	require(t, identityService.RegisterAccount(ctx, selfService))
+	require(t, identityService.RegisterAccount(ctx, selfService))
+	wantError(t, identityService.RegisterAccount(ctx, d.Principal{UserID: "another-subject", VerifiedEmail: selfService.VerifiedEmail}), d.ErrConflict)
+	wantError(t, orgService.CreateOrganization(ctx, d.Principal{UserID: selfService.UserID, VerifiedEmail: "wrong@example.test"}, "wrong-email", "wrong-org", profile), d.ErrDenied)
+	require(t, orgService.CreateOrganization(ctx, selfService, "create-self-service", "self-service", profile))
+	created, err := orgService.ListOrganizations(ctx, selfService, "")
+	require(t, err)
+	if len(created.Items) != 1 || created.Items[0].Role != d.Owner {
+		t.Fatalf("new account owner projection: %+v", created)
+	}
+
 	wantError(t, orgService.CreateOrganization(ctx, d.Principal{UserID: "unverified", VerifiedEmail: "unverified@example.test"}, "unverified-req", "unverified-org", profile), d.ErrDenied)
 	require(t, orgService.CreateOrganization(ctx, owner, "provision-north", "north", profile))
 	require(t, orgService.CreateOrganization(ctx, owner, "provision-north", "north", profile))
