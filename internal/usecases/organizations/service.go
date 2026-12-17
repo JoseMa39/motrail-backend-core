@@ -12,8 +12,13 @@ import (
 
 type Service struct{ access.Scope }
 
-func (s Service) Provision(ctx context.Context, eventID, orgID, ownerID string, profile domain.Profile) error {
-	if eventID == "" || orgID == "" || ownerID == "" || !access.ValidProfile(profile) {
+func (s Service) CreateOrganization(ctx context.Context, principal identity.Principal, eventID, orgID string, profile domain.Profile) error {
+	ownerID := principal.UserID
+	email, err := identity.NormalizeEmail(principal.VerifiedEmail)
+	if ownerID == "" || err != nil {
+		return identity.ErrUnauthenticated
+	}
+	if eventID == "" || orgID == "" || !access.ValidProfile(profile) {
 		return identity.ErrInvalid
 	}
 	now := s.Now()
@@ -22,7 +27,7 @@ func (s Service) Provision(ctx context.Context, eventID, orgID, ownerID string, 
 		if err != nil {
 			return err
 		}
-		if !owner.Verified {
+		if !owner.Verified || owner.Email != email {
 			return identity.ErrDenied
 		}
 		if err = tx.LockUser(owner); err != nil {
@@ -30,7 +35,7 @@ func (s Service) Provision(ctx context.Context, eventID, orgID, ownerID string, 
 		}
 		prior, err := tx.Event(eventID)
 		if err == nil {
-			if prior.Action == "organization.provisioned" && prior.OrganizationID == orgID && prior.TargetID == ownerID {
+			if prior.Action == "organization.created" && prior.OrganizationID == orgID && prior.TargetID == ownerID {
 				return nil
 			}
 			return identity.ErrConflict
@@ -41,7 +46,7 @@ func (s Service) Provision(ctx context.Context, eventID, orgID, ownerID string, 
 		if err = tx.InsertOrganization(domain.Organization{ID: orgID, OwnerUserID: ownerID, Profile: profile, CreatedAt: now, UpdatedAt: now, Version: 1}); err != nil {
 			return err
 		}
-		return tx.AppendEvent(policy.Event{ID: eventID, OrganizationID: orgID, ActorID: "operator", TargetID: ownerID, Action: "organization.provisioned", At: now})
+		return tx.AppendEvent(policy.Event{ID: eventID, OrganizationID: orgID, ActorID: ownerID, TargetID: ownerID, Action: "organization.created", At: now})
 	})
 }
 

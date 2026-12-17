@@ -1,0 +1,9 @@
+services:
+  api:
+    build: .
+    env_file: .env.local
+    environment:
+      GIN_MODE: release
+      MOTRAIL_HTTP_ADDRESS: 0.0.0.0:8080
+    ports:
+      - "127.0.0.1:8080:8080"

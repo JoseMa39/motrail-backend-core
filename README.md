@@ -2,6 +2,21 @@
 
 B00 establishes organization and workshop access in a Go modular monolith. Go use cases own authorization, MongoDB implements the persistence ports, and Gin exposes liveness and readiness. Production identity integration is tracked separately in [Project Brain](https://github.com/JoseMa39/motrail-project-brain/blob/main/features/B00.md).
 
+## Docker and MongoDB Atlas
+
+Copy `.env.example` to `.env.local` if the local file is missing. Set `MOTRAIL_MONGODB_URI` to the complete Atlas driver URI, inside single quotes, and set `MOTRAIL_MONGODB_DATABASE` to the application database name. Use the database user's credentials in the URI and percent-encode reserved characters in those credentials. Atlas must allow the client network to connect. [Atlas connection troubleshooting](https://www.mongodb.com/docs/atlas/troubleshoot-connection/)
+
+With Docker running, build the image, apply the schema to the configured database, and start the API:
+
+```sh
+docker compose build api
+docker compose run --rm api schema
+docker compose up -d api
+curl --fail http://127.0.0.1:8080/health/ready
+```
+
+The API checks the schema version at startup and on readiness probes. Run the schema subcommand when initializing the database or applying schema changes.
+
 ## Verification
 
 Go 1.25 or later and MongoDB running as a replica set are required for database integration tests. Use an isolated test server. The integration test creates and drops its own database.
@@ -12,15 +27,7 @@ go test ./...
 MOTRAIL_TEST_MONGODB_URI='mongodb://127.0.0.1:27017/?replicaSet=rs0' go test -race -count=1 ./...
 ```
 
-Set `MOTRAIL_MONGODB_URI` and `MOTRAIL_MONGODB_DATABASE` for schema setup and runtime. Run `go run ./cmd/schema` with a database role allowed to create collections, configure validators, and create indexes. The API defaults to `127.0.0.1:8080`; override this with `MOTRAIL_HTTP_ADDRESS`. Run the API with `go run ./cmd/api` when needed.
-
-An operator with database write access can run the following command after the verified global identity has been registered. B00 has no public user enrollment route.
-
-```sh
-go run ./cmd/provision -request-id REQUEST_ID -organization-id ORGANIZATION_ID -owner-id VERIFIED_USER_ID -name 'Workshop group'
-```
-
-Reuse the same request ID only to retry the same operation. Use a new request ID for changed inputs. The command records operator provisioning in the audit collection.
+Set `MOTRAIL_MONGODB_URI` and `MOTRAIL_MONGODB_DATABASE` for schema setup and runtime. Run `go run ./cmd/api schema` with a database role allowed to create collections, configure validators, and create indexes. The API defaults to `127.0.0.1:8080`; override this with `MOTRAIL_HTTP_ADDRESS`. Run the API with `go run ./cmd/api` when needed.
 
 ## Access and persistence
 

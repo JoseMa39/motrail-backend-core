@@ -58,8 +58,8 @@ func TestReplicaSetAccess(t *testing.T) {
 	workshopService := workshopUseCase.Service{Scope: scope}
 	identityService := identityUseCase.Service{Scope: scope}
 	profile := organizations.Profile{Name: "Synthetic workshop"}
-	owner := d.Principal{UserID: "owner"}
-	manager := d.Principal{UserID: "manager"}
+	owner := d.Principal{UserID: "owner", VerifiedEmail: "owner@example.test"}
+	manager := d.Principal{UserID: "manager", VerifiedEmail: "manager@example.test"}
 	viewer := d.Principal{UserID: "viewer", VerifiedEmail: "viewer@example.test"}
 	for _, identity := range []d.User{
 		{ID: owner.UserID, Email: "owner@example.test", Verified: true},
@@ -72,10 +72,10 @@ func TestReplicaSetAccess(t *testing.T) {
 		require(t, store.Write(ctx, func(tx app.Transaction) error { return tx.SaveUser(identity) }))
 	}
 
-	wantError(t, orgService.Provision(ctx, "unverified-req", "unverified-org", "unverified", profile), d.ErrDenied)
-	require(t, orgService.Provision(ctx, "provision-north", "north", owner.UserID, profile))
-	require(t, orgService.Provision(ctx, "provision-north", "north", owner.UserID, profile))
-	require(t, orgService.Provision(ctx, "provision-south", "south", owner.UserID, profile))
+	wantError(t, orgService.CreateOrganization(ctx, d.Principal{UserID: "unverified", VerifiedEmail: "unverified@example.test"}, "unverified-req", "unverified-org", profile), d.ErrDenied)
+	require(t, orgService.CreateOrganization(ctx, owner, "provision-north", "north", profile))
+	require(t, orgService.CreateOrganization(ctx, owner, "provision-north", "north", profile))
+	require(t, orgService.CreateOrganization(ctx, owner, "provision-south", "south", profile))
 	require(t, workshopService.SaveWorkshop(ctx, owner, "new-n1", "north", "north-1", profile, true))
 	require(t, workshopService.SaveWorkshop(ctx, owner, "new-n2", "north", "north-2", profile, true))
 	require(t, workshopService.SaveWorkshop(ctx, owner, "new-s1", "south", "south-1", profile, true))
@@ -140,8 +140,8 @@ func TestReplicaSetAccess(t *testing.T) {
 		func() error {
 			return workshopService.ArchiveWorkshop(ctx, owner, "archive-2", "north", "north-2", true)
 		})
-	race(func() error { return orgService.Provision(ctx, "new-owner-1", "contested", owner.UserID, profile) },
-		func() error { return orgService.Provision(ctx, "new-owner-2", "contested", manager.UserID, profile) })
+	race(func() error { return orgService.CreateOrganization(ctx, owner, "new-owner-1", "contested", profile) },
+		func() error { return orgService.CreateOrganization(ctx, manager, "new-owner-2", "contested", profile) })
 
 	err = store.Write(ctx, func(tx app.Transaction) error {
 		workshop, err := tx.Workshop("south", "south-1")

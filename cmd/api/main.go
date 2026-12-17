@@ -9,15 +9,18 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/JoseMa39/motrail-backend-core/internal/config"
-	transport "github.com/JoseMa39/motrail-backend-core/internal/controllers/http"
+	"github.com/JoseMa39/motrail-backend-core/cmd/api/config"
+	transport "github.com/JoseMa39/motrail-backend-core/cmd/api/controllers/http"
+	"github.com/JoseMa39/motrail-backend-core/cmd/api/server"
 	persistence "github.com/JoseMa39/motrail-backend-core/internal/infrastructure/persistence/mongodb"
-	"github.com/JoseMa39/motrail-backend-core/internal/server"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-func run() error {
+func run(args []string) error {
+	if len(args) > 1 || (len(args) == 1 && args[0] != "schema") {
+		return errors.New("usage: api [schema]")
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		return err
@@ -36,6 +39,19 @@ func run() error {
 		}
 	}()
 	db := client.Database(cfg.Database)
+	startup, stop := context.WithTimeout(shutdown, 30*time.Second)
+	defer stop()
+	if len(args) == 1 {
+		if err := persistence.ApplySchema(startup, db); err != nil {
+			return errors.New("MongoDB schema setup failed; check the target and database privileges")
+		}
+		log.Print("MongoDB schema applied")
+		return nil
+	}
+	if err := persistence.CheckSchema(startup, db); err != nil {
+		return errors.New("MongoDB schema check failed; verify connectivity and run api schema if setup is pending")
+	}
+	stop()
 	router := transport.NewRouter(func(ctx context.Context) error {
 		if err := client.Ping(ctx, nil); err != nil {
 			return err
@@ -45,7 +61,7 @@ func run() error {
 	return server.Run(shutdown, cfg.Address, router)
 }
 func main() {
-	if err := run(); err != nil {
+	if err := run(os.Args[1:]); err != nil {
 		log.Fatal(err)
 	}
 }
