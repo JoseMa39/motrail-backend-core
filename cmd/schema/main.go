@@ -5,7 +5,7 @@ import (
 	"log"
 	"time"
 
-	"github.com/JoseMa39/motrail-backend-core/internal/infrastructure/config"
+	"github.com/JoseMa39/motrail-backend-core/internal/config"
 	persistence "github.com/JoseMa39/motrail-backend-core/internal/infrastructure/persistence/mongodb"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"

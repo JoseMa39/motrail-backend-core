@@ -6,8 +6,8 @@ import (
 	"log"
 	"time"
 
+	"github.com/JoseMa39/motrail-backend-core/internal/config"
 	organizations "github.com/JoseMa39/motrail-backend-core/internal/domain/organizations"
-	"github.com/JoseMa39/motrail-backend-core/internal/infrastructure/config"
 	persistence "github.com/JoseMa39/motrail-backend-core/internal/infrastructure/persistence/mongodb"
 	application "github.com/JoseMa39/motrail-backend-core/internal/usecases/access"
 	usecase "github.com/JoseMa39/motrail-backend-core/internal/usecases/organizations"
