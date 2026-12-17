@@ -87,6 +87,9 @@ func TestAuthWithMongoDB(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if link.Path != "/register/complete" {
+		t.Fatalf("unexpected verification route %s", link.Path)
+	}
 	body, _ := json.Marshal(map[string]string{"token": strings.TrimPrefix(link.Fragment, "token="), "password": "long synthetic password"})
 	signup := call("POST", "/v1/auth/register/complete", string(body), origin, nil, 204)
 	cookie := signup.Result().Cookies()[0]
@@ -122,6 +125,9 @@ func TestAuthWithMongoDB(t *testing.T) {
 	if !strings.HasSuffix(success.Header().Get("Location"), "/onboarding") {
 		t.Fatal("Google fixture did not authenticate")
 	}
-	call("GET", callback, "", origin, oauth, 303)
+	replay := call("GET", callback, "", origin, oauth, 303)
+	if !strings.HasSuffix(replay.Header().Get("Location"), "/login?error=google") {
+		t.Fatal("OAuth ticket replay accepted")
+	}
 	call("GET", "/v1/auth/session", "", origin, success.Result().Cookies()[1], 200)
 }

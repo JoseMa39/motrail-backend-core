@@ -184,7 +184,7 @@ func (a AuthRoutes) requestRegistration(c *gin.Context) {
 	ctx := c.Request.Context()
 	token, err := a.Auth.IssueTicket(ctx, identity.Ticket{Kind: "register", Email: email, ExpiresAt: time.Now().Add(30 * time.Minute)})
 	if err == nil {
-		err = a.Mail.SendRegistration(ctx, email, a.Origin+"/register#token="+url.QueryEscape(token))
+		err = a.Mail.SendRegistration(ctx, email, a.Origin+"/register/complete#token="+url.QueryEscape(token))
 	}
 	if err != nil {
 		fail(c, err)
