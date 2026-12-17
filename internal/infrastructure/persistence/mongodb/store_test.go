@@ -10,7 +10,12 @@ import (
 	"time"
 
 	app "github.com/JoseMa39/motrail-backend-core/internal/application/access"
-	d "github.com/JoseMa39/motrail-backend-core/internal/domain/access"
+	identityUseCase "github.com/JoseMa39/motrail-backend-core/internal/application/identity"
+	orgUseCase "github.com/JoseMa39/motrail-backend-core/internal/application/organizations"
+	workshopUseCase "github.com/JoseMa39/motrail-backend-core/internal/application/workshops"
+	"github.com/JoseMa39/motrail-backend-core/internal/domain/access"
+	d "github.com/JoseMa39/motrail-backend-core/internal/domain/identity"
+	"github.com/JoseMa39/motrail-backend-core/internal/domain/organizations"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -48,8 +53,11 @@ func TestReplicaSetAccess(t *testing.T) {
 
 	store := Store{DB: db}
 	clock := time.Date(2026, 12, 17, 10, 0, 0, 0, time.UTC)
-	svc := app.Service{Store: store, Clock: func() time.Time { return clock }}
-	profile := d.Profile{Name: "Synthetic workshop"}
+	scope := app.Scope{Store: store, Clock: func() time.Time { return clock }}
+	orgService := orgUseCase.Service{Scope: scope}
+	workshopService := workshopUseCase.Service{Scope: scope}
+	identityService := identityUseCase.Service{Scope: scope}
+	profile := organizations.Profile{Name: "Synthetic workshop"}
 	owner := d.Principal{UserID: "owner"}
 	manager := d.Principal{UserID: "manager"}
 	viewer := d.Principal{UserID: "viewer", VerifiedEmail: "viewer@example.test"}
@@ -64,29 +72,29 @@ func TestReplicaSetAccess(t *testing.T) {
 		require(t, store.Write(ctx, func(tx app.Transaction) error { return tx.SaveUser(identity) }))
 	}
 
-	wantError(t, svc.Provision(ctx, "unverified-req", "unverified-org", "unverified", profile), d.ErrDenied)
-	require(t, svc.Provision(ctx, "provision-north", "north", owner.UserID, profile))
-	require(t, svc.Provision(ctx, "provision-north", "north", owner.UserID, profile))
-	require(t, svc.Provision(ctx, "provision-south", "south", owner.UserID, profile))
-	require(t, svc.SaveWorkshop(ctx, owner, "new-n1", "north", "north-1", profile, true))
-	require(t, svc.SaveWorkshop(ctx, owner, "new-n2", "north", "north-2", profile, true))
-	require(t, svc.SaveWorkshop(ctx, owner, "new-s1", "south", "south-1", profile, true))
-	wantError(t, svc.SaveWorkshop(ctx, manager, "wrong-s1", "north", "south-1", profile, false), d.ErrNotFound)
-	list, err := svc.ListWorkshops(ctx, manager, "north", "", false)
+	wantError(t, orgService.Provision(ctx, "unverified-req", "unverified-org", "unverified", profile), d.ErrDenied)
+	require(t, orgService.Provision(ctx, "provision-north", "north", owner.UserID, profile))
+	require(t, orgService.Provision(ctx, "provision-north", "north", owner.UserID, profile))
+	require(t, orgService.Provision(ctx, "provision-south", "south", owner.UserID, profile))
+	require(t, workshopService.SaveWorkshop(ctx, owner, "new-n1", "north", "north-1", profile, true))
+	require(t, workshopService.SaveWorkshop(ctx, owner, "new-n2", "north", "north-2", profile, true))
+	require(t, workshopService.SaveWorkshop(ctx, owner, "new-s1", "south", "south-1", profile, true))
+	wantError(t, workshopService.SaveWorkshop(ctx, manager, "wrong-s1", "north", "south-1", profile, false), d.ErrNotFound)
+	list, err := workshopService.ListWorkshops(ctx, manager, "north", "", false)
 	require(t, err)
 	if len(list.Items) != 1 || list.Items[0].Role != d.Manager {
 		t.Fatalf("wrong north projection: %+v", list)
 	}
-	list, err = svc.ListWorkshops(ctx, manager, "south", "", false)
+	list, err = workshopService.ListWorkshops(ctx, manager, "south", "", false)
 	require(t, err)
 	if len(list.Items) != 1 || list.Items[0].Role != d.Admin {
 		t.Fatalf("wrong south projection: %+v", list)
 	}
 
 	assignment := []d.Assignment{{WorkshopID: "north-1", Role: d.Viewer}}
-	require(t, svc.Invite(ctx, owner, "invite-viewer", "north", "viewer-invite", " VIEWER@EXAMPLE.TEST ", d.Member, assignment))
-	wantError(t, svc.Invite(ctx, owner, "duplicate-viewer", "north", "duplicate-invite", "viewer@example.test", d.Member, assignment), d.ErrConflict)
-	wantError(t, svc.AcceptInvitation(ctx, d.Principal{UserID: "stranger", VerifiedEmail: "stranger@example.test"}, "forged", "north", "viewer-invite"), d.ErrNotFound)
+	require(t, identityService.Invite(ctx, owner, "invite-viewer", "north", "viewer-invite", " VIEWER@EXAMPLE.TEST ", d.Member, assignment))
+	wantError(t, identityService.Invite(ctx, owner, "duplicate-viewer", "north", "duplicate-invite", "viewer@example.test", d.Member, assignment), d.ErrConflict)
+	wantError(t, identityService.AcceptInvitation(ctx, d.Principal{UserID: "stranger", VerifiedEmail: "stranger@example.test"}, "forged", "north", "viewer-invite"), d.ErrNotFound)
 
 	race := func(first, second func() error) {
 		t.Helper()
@@ -104,28 +112,36 @@ func TestReplicaSetAccess(t *testing.T) {
 			t.Fatalf("expected one commit and one conflict, got %v / %v", a, b)
 		}
 	}
-	race(func() error { return svc.AcceptInvitation(ctx, viewer, "accept-a", "north", "viewer-invite") },
-		func() error { return svc.AcceptInvitation(ctx, viewer, "accept-b", "north", "viewer-invite") })
-	wantError(t, svc.AcceptInvitation(ctx, viewer, "replay", "north", "viewer-invite"), d.ErrConflict)
-	wantError(t, svc.Assign(ctx, manager, "elevate", "north", "north-1", viewer.UserID, d.Manager, true), d.ErrDenied)
-	require(t, svc.Assign(ctx, manager, "delegate", "north", "north-1", viewer.UserID, d.Mechanic, true))
-	wantError(t, svc.RevokeMember(ctx, manager, "remove-owner", "south", owner.UserID), d.ErrDenied)
-	require(t, svc.Invite(ctx, owner, "invite-expire", "north", "expired-invite", "expired@example.test", d.Member, assignment))
+	race(func() error {
+		return identityService.AcceptInvitation(ctx, viewer, "accept-a", "north", "viewer-invite")
+	},
+		func() error {
+			return identityService.AcceptInvitation(ctx, viewer, "accept-b", "north", "viewer-invite")
+		})
+	wantError(t, identityService.AcceptInvitation(ctx, viewer, "replay", "north", "viewer-invite"), d.ErrConflict)
+	wantError(t, identityService.Assign(ctx, manager, "elevate", "north", "north-1", viewer.UserID, d.Manager, true), d.ErrDenied)
+	require(t, identityService.Assign(ctx, manager, "delegate", "north", "north-1", viewer.UserID, d.Mechanic, true))
+	wantError(t, identityService.RevokeMember(ctx, manager, "remove-owner", "south", owner.UserID), d.ErrDenied)
+	require(t, identityService.Invite(ctx, owner, "invite-expire", "north", "expired-invite", "expired@example.test", d.Member, assignment))
 	clock = clock.Add(8 * 24 * time.Hour)
-	wantError(t, svc.AcceptInvitation(ctx, d.Principal{UserID: "expired", VerifiedEmail: "expired@example.test"}, "late", "north", "expired-invite"), d.ErrConflict)
-	require(t, svc.RevokeMember(ctx, owner, "revoke-manager", "north", manager.UserID))
-	_, err = svc.ListWorkshops(ctx, manager, "north", "", false)
+	wantError(t, identityService.AcceptInvitation(ctx, d.Principal{UserID: "expired", VerifiedEmail: "expired@example.test"}, "late", "north", "expired-invite"), d.ErrConflict)
+	require(t, identityService.RevokeMember(ctx, owner, "revoke-manager", "north", manager.UserID))
+	_, err = workshopService.ListWorkshops(ctx, manager, "north", "", false)
 	wantError(t, err, d.ErrNotFound)
-	list, err = svc.ListWorkshops(ctx, manager, "south", "", false)
+	list, err = workshopService.ListWorkshops(ctx, manager, "south", "", false)
 	require(t, err)
 	if len(list.Items) != 1 {
 		t.Fatalf("independent access was lost: %+v", list)
 	}
 
-	race(func() error { return svc.ArchiveWorkshop(ctx, owner, "archive-1", "north", "north-1", true) },
-		func() error { return svc.ArchiveWorkshop(ctx, owner, "archive-2", "north", "north-2", true) })
-	race(func() error { return svc.Provision(ctx, "new-owner-1", "contested", owner.UserID, profile) },
-		func() error { return svc.Provision(ctx, "new-owner-2", "contested", manager.UserID, profile) })
+	race(func() error {
+		return workshopService.ArchiveWorkshop(ctx, owner, "archive-1", "north", "north-1", true)
+	},
+		func() error {
+			return workshopService.ArchiveWorkshop(ctx, owner, "archive-2", "north", "north-2", true)
+		})
+	race(func() error { return orgService.Provision(ctx, "new-owner-1", "contested", owner.UserID, profile) },
+		func() error { return orgService.Provision(ctx, "new-owner-2", "contested", manager.UserID, profile) })
 
 	err = store.Write(ctx, func(tx app.Transaction) error {
 		workshop, err := tx.Workshop("south", "south-1")
@@ -136,11 +152,11 @@ func TestReplicaSetAccess(t *testing.T) {
 		if err = tx.SaveWorkshop(workshop); err != nil {
 			return err
 		}
-		return tx.AppendEvent(d.Event{ID: "delegate", OrganizationID: "south"})
+		return tx.AppendEvent(access.Event{ID: "delegate", OrganizationID: "south"})
 	})
 	wantError(t, err, d.ErrConflict)
 	require(t, store.Read(ctx, func(r app.Reader) error {
-		event, err := one[d.Event](repository{db: db, ctx: ctx}, "auditEvents", bson.M{"id": "delegate"})
+		event, err := one[access.Event](repository{db: db, ctx: ctx}, "auditEvents", bson.M{"id": "delegate"})
 		if err != nil || event.ActorID != manager.UserID {
 			return fmt.Errorf("attribution missing: %+v %v", event, err)
 		}

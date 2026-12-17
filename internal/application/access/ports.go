@@ -2,11 +2,14 @@ package access
 
 import (
 	"context"
-	d "github.com/JoseMa39/motrail-backend-core/internal/domain/access"
+	policy "github.com/JoseMa39/motrail-backend-core/internal/domain/access"
+	identity "github.com/JoseMa39/motrail-backend-core/internal/domain/identity"
+	organizations "github.com/JoseMa39/motrail-backend-core/internal/domain/organizations"
+	workshops "github.com/JoseMa39/motrail-backend-core/internal/domain/workshops"
 )
 
 type PrincipalSource interface {
-	Resolve(context.Context) (d.Principal, error)
+	Resolve(context.Context) (identity.Principal, error)
 }
 
 type Store interface {
@@ -15,28 +18,28 @@ type Store interface {
 }
 
 type Reader interface {
-	User(string) (d.User, error)
-	Organization(string) (d.Organization, error)
-	Workshop(string, string) (d.Workshop, error)
-	Organizations(d.User, string, int) ([]d.Organization, error)
-	Workshops(string, string, int) ([]d.Workshop, error)
-	Members(string, string, int) ([]d.User, error)
-	Invitations(string, string, int) ([]d.Invitation, error)
-	Invitation(string, string) (d.Invitation, error)
-	PendingInvitation(string, string) (d.Invitation, error)
-	UserByEmail(string) (d.User, error)
+	User(string) (identity.User, error)
+	Organization(string) (organizations.Organization, error)
+	Workshop(string, string) (workshops.Workshop, error)
+	Organizations(identity.User, string, int) ([]organizations.Organization, error)
+	Workshops(string, string, int) ([]workshops.Workshop, error)
+	Members(string, string, int) ([]identity.User, error)
+	Invitations(string, string, int) ([]identity.Invitation, error)
+	Invitation(string, string) (identity.Invitation, error)
+	PendingInvitation(string, string) (identity.Invitation, error)
+	UserByEmail(string) (identity.User, error)
 }
 
 type Transaction interface {
 	Reader
 	LockOrganization(string) error
-	LockUser(d.User) error
-	InsertOrganization(d.Organization) error
-	UpdateOrganization(d.Organization) error
-	SaveWorkshop(d.Workshop) error
+	LockUser(identity.User) error
+	InsertOrganization(organizations.Organization) error
+	UpdateOrganization(organizations.Organization) error
+	SaveWorkshop(workshops.Workshop) error
 	ActiveWorkshopCount(string) (int64, error)
-	SaveUser(d.User) error
-	SaveInvitation(d.Invitation) error
-	AppendEvent(d.Event) error
-	Event(string) (d.Event, error)
+	SaveUser(identity.User) error
+	SaveInvitation(identity.Invitation) error
+	AppendEvent(policy.Event) error
+	Event(string) (policy.Event, error)
 }

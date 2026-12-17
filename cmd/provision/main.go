@@ -7,7 +7,8 @@ import (
 	"time"
 
 	application "github.com/JoseMa39/motrail-backend-core/internal/application/access"
-	domain "github.com/JoseMa39/motrail-backend-core/internal/domain/access"
+	usecase "github.com/JoseMa39/motrail-backend-core/internal/application/organizations"
+	organizations "github.com/JoseMa39/motrail-backend-core/internal/domain/organizations"
 	"github.com/JoseMa39/motrail-backend-core/internal/infrastructure/config"
 	persistence "github.com/JoseMa39/motrail-backend-core/internal/infrastructure/persistence/mongodb"
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -35,8 +36,8 @@ func main() {
 	if err = persistence.CheckSchema(ctx, db); err != nil {
 		log.Fatal("MongoDB schema check failed")
 	}
-	service := application.Service{Store: persistence.Store{DB: db}}
-	if err = service.Provision(ctx, *request, *organization, *owner, domain.Profile{Name: *name}); err != nil {
+	service := usecase.Service{Scope: application.Scope{Store: persistence.Store{DB: db}}}
+	if err = service.Provision(ctx, *request, *organization, *owner, organizations.Profile{Name: *name}); err != nil {
 		log.Fatalf("Provisioning failed: %v", err)
 	}
 	log.Print("Organization provisioning recorded")

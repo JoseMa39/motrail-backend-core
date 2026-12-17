@@ -1,28 +1,33 @@
 package access
 
-import "testing"
+import (
+	identity "github.com/JoseMa39/motrail-backend-core/internal/domain/identity"
+	organizations "github.com/JoseMa39/motrail-backend-core/internal/domain/organizations"
+	workshops "github.com/JoseMa39/motrail-backend-core/internal/domain/workshops"
+	"testing"
+)
 
 func TestWorkspacePolicy(t *testing.T) {
-	org := Organization{ID: "north", OwnerUserID: "owner"}
-	parent := func(role Role, active bool, assigned Role, assignmentActive bool) []Membership {
-		return []Membership{{OrganizationID: "north", Role: role, Active: active, Workshops: []Assignment{{WorkshopID: "garage", Role: assigned, Active: assignmentActive}}}}
+	org := organizations.Organization{ID: "north", OwnerUserID: "owner"}
+	parent := func(role identity.Role, active bool, assigned identity.Role, assignmentActive bool) []identity.Membership {
+		return []identity.Membership{{OrganizationID: "north", Role: role, Active: active, Workshops: []identity.Assignment{{WorkshopID: "garage", Role: assigned, Active: assignmentActive}}}}
 	}
 	for _, test := range []struct {
 		name       string
-		user       User
-		workshop   Workshop
+		user       identity.User
+		workshop   workshops.Workshop
 		historical bool
-		want       Role
+		want       identity.Role
 	}{
-		{"implicit owner", User{ID: "owner"}, Workshop{ID: "garage", OrganizationID: "north"}, false, Owner},
-		{"implicit admin", User{ID: "admin", Organizations: parent(Admin, true, Viewer, false)}, Workshop{ID: "garage", OrganizationID: "north"}, false, Admin},
-		{"assigned mechanic", User{ID: "member", Organizations: parent(Member, true, Mechanic, true)}, Workshop{ID: "garage", OrganizationID: "north"}, false, Mechanic},
-		{"revoked parent", User{ID: "member", Organizations: parent(Member, false, Mechanic, true)}, Workshop{ID: "garage", OrganizationID: "north"}, false, ""},
-		{"revoked assignment", User{ID: "member", Organizations: parent(Member, true, Mechanic, false)}, Workshop{ID: "garage", OrganizationID: "north"}, false, ""},
-		{"foreign workshop", User{ID: "owner"}, Workshop{ID: "garage", OrganizationID: "south"}, false, ""},
-		{"archived manager", User{ID: "member", Organizations: parent(Member, true, Manager, true)}, Workshop{ID: "garage", OrganizationID: "north", Archived: true}, true, Manager},
-		{"archived viewer", User{ID: "member", Organizations: parent(Member, true, Viewer, true)}, Workshop{ID: "garage", OrganizationID: "north", Archived: true}, true, ""},
-		{"archived active route", User{ID: "owner"}, Workshop{ID: "garage", OrganizationID: "north", Archived: true}, false, ""},
+		{"implicit owner", identity.User{ID: "owner"}, workshops.Workshop{ID: "garage", OrganizationID: "north"}, false, identity.Owner},
+		{"implicit admin", identity.User{ID: "admin", Organizations: parent(identity.Admin, true, identity.Viewer, false)}, workshops.Workshop{ID: "garage", OrganizationID: "north"}, false, identity.Admin},
+		{"assigned mechanic", identity.User{ID: "member", Organizations: parent(identity.Member, true, identity.Mechanic, true)}, workshops.Workshop{ID: "garage", OrganizationID: "north"}, false, identity.Mechanic},
+		{"revoked parent", identity.User{ID: "member", Organizations: parent(identity.Member, false, identity.Mechanic, true)}, workshops.Workshop{ID: "garage", OrganizationID: "north"}, false, ""},
+		{"revoked assignment", identity.User{ID: "member", Organizations: parent(identity.Member, true, identity.Mechanic, false)}, workshops.Workshop{ID: "garage", OrganizationID: "north"}, false, ""},
+		{"foreign workshop", identity.User{ID: "owner"}, workshops.Workshop{ID: "garage", OrganizationID: "south"}, false, ""},
+		{"archived manager", identity.User{ID: "member", Organizations: parent(identity.Member, true, identity.Manager, true)}, workshops.Workshop{ID: "garage", OrganizationID: "north", Archived: true}, true, identity.Manager},
+		{"archived viewer", identity.User{ID: "member", Organizations: parent(identity.Member, true, identity.Viewer, true)}, workshops.Workshop{ID: "garage", OrganizationID: "north", Archived: true}, true, ""},
+		{"archived active route", identity.User{ID: "owner"}, workshops.Workshop{ID: "garage", OrganizationID: "north", Archived: true}, false, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := WorkshopRole(test.user, org, test.workshop, test.historical); got != test.want {

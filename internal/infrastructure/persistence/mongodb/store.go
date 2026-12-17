@@ -5,7 +5,10 @@ import (
 	"errors"
 
 	a "github.com/JoseMa39/motrail-backend-core/internal/application/access"
-	d "github.com/JoseMa39/motrail-backend-core/internal/domain/access"
+	"github.com/JoseMa39/motrail-backend-core/internal/domain/access"
+	d "github.com/JoseMa39/motrail-backend-core/internal/domain/identity"
+	"github.com/JoseMa39/motrail-backend-core/internal/domain/organizations"
+	"github.com/JoseMa39/motrail-backend-core/internal/domain/workshops"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
@@ -68,11 +71,11 @@ func (r repository) User(id string) (d.User, error) { return one[d.User](r, "use
 func (r repository) UserByEmail(email string) (d.User, error) {
 	return one[d.User](r, "users", bson.M{"email": email})
 }
-func (r repository) Organization(id string) (d.Organization, error) {
-	return one[d.Organization](r, "organizations", bson.M{"id": id})
+func (r repository) Organization(id string) (organizations.Organization, error) {
+	return one[organizations.Organization](r, "organizations", bson.M{"id": id})
 }
-func (r repository) Workshop(org, id string) (d.Workshop, error) {
-	return one[d.Workshop](r, "workshops", bson.M{"organizationid": org, "id": id})
+func (r repository) Workshop(org, id string) (workshops.Workshop, error) {
+	return one[workshops.Workshop](r, "workshops", bson.M{"organizationid": org, "id": id})
 }
 func (r repository) Invitation(org, id string) (d.Invitation, error) {
 	return one[d.Invitation](r, "invitations", bson.M{"organizationid": org, "id": id})
@@ -80,20 +83,20 @@ func (r repository) Invitation(org, id string) (d.Invitation, error) {
 func (r repository) PendingInvitation(org, email string) (d.Invitation, error) {
 	return one[d.Invitation](r, "invitations", bson.M{"organizationid": org, "email": email, "status": "pending"})
 }
-func (r repository) Event(id string) (d.Event, error) {
-	return one[d.Event](r, "auditEvents", bson.M{"id": id})
+func (r repository) Event(id string) (access.Event, error) {
+	return one[access.Event](r, "auditEvents", bson.M{"id": id})
 }
-func (r repository) Organizations(user d.User, after string, limit int) ([]d.Organization, error) {
+func (r repository) Organizations(user d.User, after string, limit int) ([]organizations.Organization, error) {
 	ids := make([]string, 0, len(user.Organizations))
 	for _, parent := range user.Organizations {
 		if parent.Active && (parent.Role == d.Member || parent.Role == d.Admin) {
 			ids = append(ids, parent.OrganizationID)
 		}
 	}
-	return many[d.Organization](r, "organizations", bson.M{"$or": bson.A{bson.M{"owneruserid": user.ID}, bson.M{"id": bson.M{"$in": ids}}}}, after, limit)
+	return many[organizations.Organization](r, "organizations", bson.M{"$or": bson.A{bson.M{"owneruserid": user.ID}, bson.M{"id": bson.M{"$in": ids}}}}, after, limit)
 }
-func (r repository) Workshops(org, after string, limit int) ([]d.Workshop, error) {
-	return many[d.Workshop](r, "workshops", bson.M{"organizationid": org}, after, limit)
+func (r repository) Workshops(org, after string, limit int) ([]workshops.Workshop, error) {
+	return many[workshops.Workshop](r, "workshops", bson.M{"organizationid": org}, after, limit)
 }
 func (r repository) Invitations(org, after string, limit int) ([]d.Invitation, error) {
 	return many[d.Invitation](r, "invitations", bson.M{"organizationid": org}, after, limit)
@@ -132,14 +135,14 @@ func (r repository) replace(collection string, filter bson.M, value any, upsert 
 	}
 	return translate(err)
 }
-func (r repository) InsertOrganization(org d.Organization) error {
+func (r repository) InsertOrganization(org organizations.Organization) error {
 	return r.insert("organizations", org)
 }
-func (r repository) UpdateOrganization(org d.Organization) error {
+func (r repository) UpdateOrganization(org organizations.Organization) error {
 	org.Version++
 	return r.replace("organizations", bson.M{"id": org.ID, "version": org.Version}, org, false)
 }
-func (r repository) SaveWorkshop(workshop d.Workshop) error {
+func (r repository) SaveWorkshop(workshop workshops.Workshop) error {
 	return r.replace("workshops", bson.M{"id": workshop.ID, "organizationid": workshop.OrganizationID}, workshop, true)
 }
 func (r repository) SaveInvitation(invite d.Invitation) error {
@@ -153,4 +156,4 @@ func (r repository) SaveUser(user d.User) error {
 	}
 	return r.replace("users", bson.M{"id": user.ID, "version": expected}, user, false)
 }
-func (r repository) AppendEvent(event d.Event) error { return r.insert("auditEvents", event) }
+func (r repository) AppendEvent(event access.Event) error { return r.insert("auditEvents", event) }
