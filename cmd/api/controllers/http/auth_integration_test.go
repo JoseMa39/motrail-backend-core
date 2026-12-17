@@ -21,7 +21,12 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )
 
-type fakeMail struct{ link string }
+type fakeMail struct{ link, invitation string }
+
+func (m *fakeMail) SendInvitation(_ context.Context, _, link string) error {
+	m.invitation = link
+	return nil
+}
 
 func (m *fakeMail) SendRegistration(_ context.Context, _, link string) error {
 	m.link = link
@@ -64,7 +69,7 @@ func TestAuthWithMongoDB(t *testing.T) {
 	router := NewRouter(nil)
 	const origin = "https://motrail.example.test"
 	AuthRoutes{Auth: identity.Authentication{Accounts: identity.Service{Scope: scope}, Tokens: persistence.Tokens{Store: store}},
-		Organizations: organizations.Service{Scope: scope}, Origin: origin, Mail: sender, Google: google}.Register(router)
+		Organizations: organizations.Service{Scope: scope}, Origin: origin, Mail: sender, Google: google, InvitationMail: sender}.Register(router)
 
 	call := func(method, path, data, requestOrigin string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
 		t.Helper()
@@ -130,4 +135,41 @@ func TestAuthWithMongoDB(t *testing.T) {
 		t.Fatal("OAuth ticket replay accepted")
 	}
 	call("GET", "/v1/auth/session", "", origin, success.Result().Cookies()[1], 200)
+	// Verify a separately authenticated account can join through an emailed invitation.
+	ownerLogin := call("POST", "/v1/auth/login", `{"email":"new@example.test","password":"long synthetic password"}`, origin, nil, 204)
+	ownerCookie := ownerLogin.Result().Cookies()[0]
+	var sessionData struct{ Organizations []struct{ ID string } }
+	if err := json.Unmarshal(profile.Body.Bytes(), &sessionData); err != nil {
+		t.Fatal(err)
+	}
+	orgID := sessionData.Organizations[0].ID
+	orgPath := "/v1/organizations/" + orgID
+	googleCookie := success.Result().Cookies()[1]
+	payload := `{"email":"google@example.test","role":"admin","requestId":"c6b7cd8d-b46e-4331-b125-b06442183166"}`
+	call("POST", orgPath+"/invitations", payload, origin, googleCookie, 400)
+	invitation := call("POST", orgPath+"/invitations", payload, origin, ownerCookie, 201)
+	var result struct {
+		ID        string
+		ExpiresAt time.Time
+	}
+	if err := json.Unmarshal(invitation.Body.Bytes(), &result); err != nil {
+		t.Fatal(err)
+	}
+	if until := time.Until(result.ExpiresAt); until < 6*24*time.Hour || until > 7*24*time.Hour {
+		t.Fatalf("incorrect expiry: %s", until)
+	}
+	route := orgPath + "/invitations/" + result.ID
+	link, _ = url.Parse(sender.invitation)
+	if continuation := invitationContinuation(link.RequestURI()); continuation == "" {
+		t.Fatal("invitation link cannot be resumed")
+	}
+	call("GET", route, "", origin, ownerCookie, 404)
+	call("GET", route, "", origin, googleCookie, 200)
+	call("POST", route+"/accept", "{}", origin, googleCookie, 200)
+	call("POST", route+"/accept", "{}", origin, googleCookie, 200)
+	joined := call("GET", "/v1/auth/session", "", origin, googleCookie, 200)
+	if !strings.Contains(joined.Body.String(), orgID) {
+		t.Fatal("membership not granted")
+	}
+
 }

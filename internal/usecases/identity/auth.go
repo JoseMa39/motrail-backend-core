@@ -21,8 +21,8 @@ type Authentication struct {
 }
 
 type Ticket struct {
-	Kind, Email, Nonce, Verifier string
-	ExpiresAt                    time.Time
+	Kind, Email, Nonce, Verifier, ReturnTo string
+	ExpiresAt                              time.Time
 }
 type Session struct {
 	UserID    string

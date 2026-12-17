@@ -3,6 +3,7 @@ package mail
 import (
 	"context"
 	"crypto/tls"
+	"mime"
 	"net"
 	"net/mail"
 	"net/smtp"
@@ -12,6 +13,14 @@ import (
 type Sender struct{ Address, Username, Password, From string }
 
 func (s Sender) SendRegistration(ctx context.Context, to, link string) error {
+	return s.send(ctx, to, "Completa tu registro en MotRail", "Abre este enlace para crear tu contraseña de MotRail:\r\n"+link)
+}
+
+func (s Sender) SendInvitation(ctx context.Context, to, link string) error {
+	return s.send(ctx, to, "Invitación a MotRail", "Te han invitado a unirte a una organización en MotRail. Abre el enlace y accede con este correo para aceptar. La invitación caduca a los siete días.\r\n"+link)
+}
+
+func (s Sender) send(ctx context.Context, to, subject, body string) error {
 	host, _, err := net.SplitHostPort(s.Address)
 	if err != nil {
 		return err
@@ -47,7 +56,7 @@ func (s Sender) SendRegistration(ctx context.Context, to, link string) error {
 	if err != nil {
 		return err
 	}
-	message := "From: " + from.String() + "\r\nTo: " + to + "\r\nSubject: Completa tu registro en MotRail\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\nAbre este enlace para crear tu contraseña de MotRail:\r\n" + link + "\r\n"
+	message := "From: " + from.String() + "\r\nTo: " + to + "\r\nSubject: " + mime.QEncoding.Encode("UTF-8", subject) + "\r\nMIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\n\r\n" + body + "\r\n"
 	if _, err = writer.Write([]byte(message)); err != nil {
 		return err
 	}

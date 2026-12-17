@@ -54,6 +54,7 @@ func registerAuth(ctx context.Context, router *gin.Engine, db *mongo.Database) e
 			return errors.New("SMTP credentials and sender are required")
 		}
 		routes.Mail = smtp
+		routes.InvitationMail = smtp
 	}
 	routes.Register(router)
 	return nil

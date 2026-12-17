@@ -28,11 +28,12 @@ type RegistrationMail interface {
 	SendRegistration(context.Context, string, string) error
 }
 type AuthRoutes struct {
-	Auth          identity.Authentication
-	Organizations organizations.Service
-	Google        GoogleLogin
-	Mail          RegistrationMail
-	Origin        string
+	Auth           identity.Authentication
+	Organizations  organizations.Service
+	Google         GoogleLogin
+	Mail           RegistrationMail
+	InvitationMail InvitationMail
+	Origin         string
 }
 
 const sessionCookie = "motrail_session"
@@ -56,6 +57,7 @@ func (a AuthRoutes) Register(engine *gin.Engine) {
 	group.POST("/auth/logout", a.logout)
 	group.GET("/auth/session", a.session)
 	group.POST("/organizations", limit, a.createOrganization)
+	a.inviteRoutes(group, limit)
 }
 func authLimit() gin.HandlerFunc {
 	var mutex sync.Mutex
@@ -125,7 +127,7 @@ func (a AuthRoutes) startGoogle(c *gin.Context) {
 		fail(c, errors.New("Google login unavailable"))
 		return
 	}
-	ticket := identity.Ticket{Kind: "google", Nonce: identity.RandomToken(), Verifier: identity.RandomToken(), ExpiresAt: time.Now().Add(5 * time.Minute)}
+	ticket := identity.Ticket{Kind: "google", ReturnTo: invitationContinuation(c.Query("returnTo")), Nonce: identity.RandomToken(), Verifier: identity.RandomToken(), ExpiresAt: time.Now().Add(5 * time.Minute)}
 	state, err := a.Auth.IssueTicket(c.Request.Context(), ticket)
 	if err != nil {
 		fail(c, err)
@@ -135,7 +137,8 @@ func (a AuthRoutes) startGoogle(c *gin.Context) {
 	c.Redirect(http.StatusSeeOther, a.Google.URL(state, ticket.Nonce, ticket.Verifier))
 }
 func (a AuthRoutes) finishGoogle(c *gin.Context) {
-	failure := func() { c.Redirect(http.StatusSeeOther, a.Origin+"/login?error=google") }
+	returnTo := ""
+	failure := func() { c.Redirect(http.StatusSeeOther, a.Origin+withContinuation("/login?error=google", returnTo)) }
 	state, err := c.Cookie(oauthCookie)
 	if a.Google == nil || err != nil || state != c.Query("state") || c.Query("code") == "" {
 		failure()
@@ -148,6 +151,7 @@ func (a AuthRoutes) finishGoogle(c *gin.Context) {
 		failure()
 		return
 	}
+	returnTo = invitationContinuation(ticket.ReturnTo)
 	principal, err := a.Google.Exchange(ctx, c.Query("code"), ticket.Nonce, ticket.Verifier)
 	if err != nil {
 		failure()
@@ -155,7 +159,7 @@ func (a AuthRoutes) finishGoogle(c *gin.Context) {
 	}
 	if err = a.Auth.Accounts.RegisterAccount(ctx, principal); err != nil {
 		if errors.Is(err, d.ErrConflict) {
-			c.Redirect(http.StatusSeeOther, a.Origin+"/login?error=account")
+			c.Redirect(http.StatusSeeOther, a.Origin+withContinuation("/login?error=account", returnTo))
 			return
 		}
 		failure()
@@ -165,14 +169,18 @@ func (a AuthRoutes) finishGoogle(c *gin.Context) {
 		failure()
 		return
 	}
-	c.Redirect(http.StatusSeeOther, a.Origin+"/onboarding")
+	destination := returnTo
+	if destination == "" {
+		destination = "/onboarding"
+	}
+	c.Redirect(http.StatusSeeOther, a.Origin+destination)
 }
 func (a AuthRoutes) requestRegistration(c *gin.Context) {
 	if a.Mail == nil {
 		fail(c, errors.New("registration unavailable"))
 		return
 	}
-	var input struct{ Email string }
+	var input struct{ Email, ReturnTo string }
 	if !bind(c, &input) {
 		return
 	}
@@ -184,7 +192,7 @@ func (a AuthRoutes) requestRegistration(c *gin.Context) {
 	ctx := c.Request.Context()
 	token, err := a.Auth.IssueTicket(ctx, identity.Ticket{Kind: "register", Email: email, ExpiresAt: time.Now().Add(30 * time.Minute)})
 	if err == nil {
-		err = a.Mail.SendRegistration(ctx, email, a.Origin+"/register/complete#token="+url.QueryEscape(token))
+		err = a.Mail.SendRegistration(ctx, email, a.Origin+withContinuation("/register/complete", invitationContinuation(input.ReturnTo))+"#token="+url.QueryEscape(token))
 	}
 	if err != nil {
 		fail(c, err)

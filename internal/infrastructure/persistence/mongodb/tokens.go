@@ -11,7 +11,7 @@ import (
 type Tokens struct{ Store }
 
 func (t Tokens) PutTicket(ctx context.Context, id string, ticket identity.Ticket) error {
-	_, err := t.DB.Collection("authTickets").InsertOne(ctx, bson.M{"_id": id, "kind": ticket.Kind, "email": ticket.Email, "nonce": ticket.Nonce, "verifier": ticket.Verifier, "expiresat": ticket.ExpiresAt})
+	_, err := t.DB.Collection("authTickets").InsertOne(ctx, bson.M{"_id": id, "kind": ticket.Kind, "email": ticket.Email, "nonce": ticket.Nonce, "verifier": ticket.Verifier, "returnto": ticket.ReturnTo, "expiresat": ticket.ExpiresAt})
 	return translate(err)
 }
 func (t Tokens) TakeTicket(ctx context.Context, id, kind string, now time.Time) (ticket identity.Ticket, err error) {

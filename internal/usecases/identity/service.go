@@ -17,8 +17,11 @@ type TeamMember struct {
 	Active   bool
 }
 type InvitationView struct {
-	ID, Email, Status string
-	Role              domain.Role
+	ID        string      `json:"id"`
+	Email     string      `json:"email"`
+	Status    string      `json:"status"`
+	Role      domain.Role `json:"role"`
+	ExpiresAt time.Time   `json:"expiresAt"`
 }
 
 func (s Service) Assign(ctx context.Context, p domain.Principal, request, orgID, workshopID, targetID string, role domain.Role, active bool) error {
@@ -204,7 +207,7 @@ func (s Service) ListInvitations(ctx context.Context, p domain.Principal, orgID,
 			if status == "pending" && !s.Now().Before(invite.ExpiresAt) {
 				status = "expired"
 			}
-			page.Items = append(page.Items, InvitationView{ID: invite.ID, Email: invite.Email, Status: status, Role: invite.Role})
+			page.Items = append(page.Items, InvitationView{ID: invite.ID, Email: invite.Email, Status: status, Role: invite.Role, ExpiresAt: invite.ExpiresAt})
 		}
 		return nil
 	})
