@@ -3,11 +3,11 @@ package workshops
 import (
 	"context"
 	"errors"
-	"github.com/JoseMa39/motrail-backend-core/internal/application/access"
 	policy "github.com/JoseMa39/motrail-backend-core/internal/domain/access"
 	identity "github.com/JoseMa39/motrail-backend-core/internal/domain/identity"
 	organizations "github.com/JoseMa39/motrail-backend-core/internal/domain/organizations"
 	domain "github.com/JoseMa39/motrail-backend-core/internal/domain/workshops"
+	"github.com/JoseMa39/motrail-backend-core/internal/usecases/access"
 	"time"
 )
 

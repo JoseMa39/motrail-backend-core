@@ -3,10 +3,10 @@ package identity
 import (
 	"context"
 	"errors"
-	"github.com/JoseMa39/motrail-backend-core/internal/application/access"
 	policy "github.com/JoseMa39/motrail-backend-core/internal/domain/access"
 	domain "github.com/JoseMa39/motrail-backend-core/internal/domain/identity"
 	organizations "github.com/JoseMa39/motrail-backend-core/internal/domain/organizations"
+	"github.com/JoseMa39/motrail-backend-core/internal/usecases/access"
 	"time"
 )
 

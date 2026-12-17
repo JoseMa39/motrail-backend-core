@@ -6,11 +6,11 @@ import (
 	"log"
 	"time"
 
-	application "github.com/JoseMa39/motrail-backend-core/internal/application/access"
-	usecase "github.com/JoseMa39/motrail-backend-core/internal/application/organizations"
 	organizations "github.com/JoseMa39/motrail-backend-core/internal/domain/organizations"
 	"github.com/JoseMa39/motrail-backend-core/internal/infrastructure/config"
 	persistence "github.com/JoseMa39/motrail-backend-core/internal/infrastructure/persistence/mongodb"
+	application "github.com/JoseMa39/motrail-backend-core/internal/usecases/access"
+	usecase "github.com/JoseMa39/motrail-backend-core/internal/usecases/organizations"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 )

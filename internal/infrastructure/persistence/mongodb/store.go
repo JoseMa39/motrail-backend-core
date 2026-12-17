@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 
-	a "github.com/JoseMa39/motrail-backend-core/internal/application/access"
 	"github.com/JoseMa39/motrail-backend-core/internal/domain/access"
 	d "github.com/JoseMa39/motrail-backend-core/internal/domain/identity"
 	"github.com/JoseMa39/motrail-backend-core/internal/domain/organizations"
 	"github.com/JoseMa39/motrail-backend-core/internal/domain/workshops"
+	a "github.com/JoseMa39/motrail-backend-core/internal/usecases/access"
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
