@@ -51,7 +51,7 @@ func EnsureSchema(ctx context.Context, db *mongo.Database) error {
 			organizations := bson.M{"$ifNull": bson.A{"$organizations", bson.A{}}}
 			fields["organizations"] = bson.M{"bsonType": bson.A{"array", "null"}, "maxItems": 100,
 				"items": bson.M{"bsonType": "object", "required": bson.A{"organizationid", "role", "active"}, "properties": bson.M{
-					"role": bson.M{"enum": bson.A{"admin", "member"}}, "active": bson.M{"bsonType": "bool"},
+					"role": bson.M{"enum": bson.A{"owner", "admin", "member"}}, "active": bson.M{"bsonType": "bool"},
 					"workshops": bson.M{"bsonType": bson.A{"array", "null"}, "maxItems": 100, "items": bson.M{"bsonType": "object", "required": bson.A{"workshopid", "role", "active"}, "properties": bson.M{
 						"role": bson.M{"enum": bson.A{"manager", "mechanic", "receptionist", "viewer"}}, "active": bson.M{"bsonType": "bool"},
 					}}},
@@ -82,7 +82,7 @@ func EnsureSchema(ctx context.Context, db *mongo.Database) error {
 	return nil
 }
 
-const schemaVersion = 2
+const schemaVersion = 3
 
 func ApplySchema(ctx context.Context, db *mongo.Database) error {
 	if err := EnsureSchema(ctx, db); err != nil {
@@ -97,7 +97,21 @@ func ApplySchema(ctx context.Context, db *mongo.Database) error {
 		}
 	}
 
-	_, err := db.Collection("schemaVersions").UpdateOne(ctx, bson.M{"_id": "b00"}, bson.M{"$set": bson.M{"version": schemaVersion}}, options.UpdateOne().SetUpsert(true))
+	var marker struct{ Version int }
+	err := db.Collection("schemaVersions").FindOne(ctx, bson.M{"_id": "b00"}).Decode(&marker)
+	if err != nil && !errors.Is(err, mongo.ErrNoDocuments) {
+		return err
+	}
+	if marker.Version > schemaVersion {
+		return errors.New("incompatible MongoDB schema version")
+	}
+	if marker.Version < 3 {
+		if err := backfillOwnerMemberships(ctx, db); err != nil {
+			return err
+		}
+	}
+
+	_, err = db.Collection("schemaVersions").UpdateOne(ctx, bson.M{"_id": "b00"}, bson.M{"$set": bson.M{"version": schemaVersion}}, options.UpdateOne().SetUpsert(true))
 	return err
 }
 

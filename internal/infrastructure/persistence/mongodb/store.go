@@ -89,11 +89,11 @@ func (r repository) Event(id string) (access.Event, error) {
 func (r repository) Organizations(user d.User, after string, limit int) ([]organizations.Organization, error) {
 	ids := make([]string, 0, len(user.Organizations))
 	for _, parent := range user.Organizations {
-		if parent.Active && (parent.Role == d.Member || parent.Role == d.Admin) {
+		if parent.Active && (parent.Role == d.Member || parent.Role == d.Admin || parent.Role == d.Owner) {
 			ids = append(ids, parent.OrganizationID)
 		}
 	}
-	return many[organizations.Organization](r, "organizations", bson.M{"$or": bson.A{bson.M{"owneruserid": user.ID}, bson.M{"id": bson.M{"$in": ids}}}}, after, limit)
+	return many[organizations.Organization](r, "organizations", bson.M{"id": bson.M{"$in": ids}}, after, limit)
 }
 func (r repository) Workshops(org, after string, limit int) ([]workshops.Workshop, error) {
 	return many[workshops.Workshop](r, "workshops", bson.M{"organizationid": org}, after, limit)
@@ -102,11 +102,7 @@ func (r repository) Invitations(org, after string, limit int) ([]d.Invitation, e
 	return many[d.Invitation](r, "invitations", bson.M{"organizationid": org}, after, limit)
 }
 func (r repository) Members(org, after string, limit int) ([]d.User, error) {
-	organization, err := r.Organization(org)
-	if err != nil {
-		return nil, err
-	}
-	return many[d.User](r, "users", bson.M{"$or": bson.A{bson.M{"id": organization.OwnerUserID}, bson.M{"organizations": bson.M{"$elemMatch": bson.M{"organizationid": org}}}}}, after, limit)
+	return many[d.User](r, "users", bson.M{"organizations.organizationid": org}, after, limit)
 }
 func (r repository) ActiveWorkshopCount(org string) (int64, error) {
 	return r.db.Collection("workshops").CountDocuments(r.ctx, bson.M{"organizationid": org, "archived": false})

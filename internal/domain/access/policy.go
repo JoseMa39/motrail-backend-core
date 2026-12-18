@@ -16,11 +16,11 @@ func OrganizationRole(user identity.User, org organizations.Organization) identi
 	if user.ID == "" {
 		return ""
 	}
-	if user.ID == org.OwnerUserID {
-		return identity.Owner
-	}
-	if parent, active := user.Membership(org.ID); active && (parent.Role == identity.Admin || parent.Role == identity.Member) {
-		return parent.Role
+	if parent, active := user.Membership(org.ID); active {
+		switch parent.Role {
+		case identity.Owner, identity.Admin, identity.Member:
+			return parent.Role
+		}
 	}
 	return ""
 }

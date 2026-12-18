@@ -85,6 +85,41 @@ func TestReplicaSetAccess(t *testing.T) {
 		t.Fatalf("new account owner projection: %+v", created)
 	}
 
+	require(t, orgService.CreateOrganization(ctx, selfService, "create-self-service", "self-service", profile))
+	require(t, store.Read(ctx, func(r app.Reader) error {
+		user, err := r.User(selfService.UserID)
+		if err != nil {
+			return err
+		}
+		if len(user.Organizations) != 1 || user.Organizations[0].Role != d.Owner || !user.Organizations[0].Active {
+			return fmt.Errorf("owner membership not persisted exactly once: %+v", user.Organizations)
+		}
+		return nil
+	}))
+
+	// Simulate a database from before owner memberships were persisted.
+	require(t, store.Write(ctx, func(tx app.Transaction) error {
+		return tx.InsertOrganization(organizations.Organization{
+			ID: "legacy", OwnerUserID: manager.UserID, Profile: profile, CreatedAt: clock, Version: 1,
+		})
+	}))
+	_, err = db.Collection("schemaVersions").UpdateOne(ctx, bson.M{"_id": "b00"}, bson.M{"$set": bson.M{"version": 2}})
+	require(t, err)
+	require(t, ApplySchema(ctx, db))
+	require(t, ApplySchema(ctx, db))
+	require(t, CheckSchema(ctx, db))
+	require(t, store.Read(ctx, func(r app.Reader) error {
+		user, err := r.User(manager.UserID)
+		if err != nil {
+			return err
+		}
+		role, active := user.Membership("legacy")
+		if len(user.Organizations) != 3 || !active || role.Role != d.Owner {
+			return fmt.Errorf("legacy membership migration lost or duplicated grants: %+v", user.Organizations)
+		}
+		return nil
+	}))
+
 	wantError(t, orgService.CreateOrganization(ctx, d.Principal{UserID: "unverified", VerifiedEmail: "unverified@example.test"}, "unverified-req", "unverified-org", profile), d.ErrDenied)
 	require(t, orgService.CreateOrganization(ctx, owner, "provision-north", "north", profile))
 	require(t, orgService.CreateOrganization(ctx, owner, "provision-north", "north", profile))

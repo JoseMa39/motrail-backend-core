@@ -25,8 +25,9 @@ type Ticket struct {
 	ExpiresAt                              time.Time
 }
 type Session struct {
-	UserID    string
-	ExpiresAt time.Time
+	UserID            string
+	CredentialVersion int64
+	ExpiresAt         time.Time
 }
 type TokenStore interface {
 	PutTicket(context.Context, string, Ticket) error
@@ -89,7 +90,7 @@ func (a Authentication) RegisterEmail(ctx context.Context, token, password strin
 	if err != nil {
 		return d.Principal{}, err
 	}
-	return d.Principal{UserID: user.ID, VerifiedEmail: user.Email}, nil
+	return d.Principal{UserID: user.ID, VerifiedEmail: user.Email, CredentialVersion: user.CredentialVersion}, nil
 }
 
 func (a Authentication) LoginEmail(ctx context.Context, input, password string) (d.Principal, error) {
@@ -109,12 +110,12 @@ func (a Authentication) LoginEmail(ctx context.Context, input, password string) 
 	if !verifyPassword(user.PasswordHash, password) || !user.Verified {
 		return d.Principal{}, d.ErrUnauthenticated
 	}
-	return d.Principal{UserID: user.ID, VerifiedEmail: user.Email}, nil
+	return d.Principal{UserID: user.ID, VerifiedEmail: user.Email, CredentialVersion: user.CredentialVersion}, nil
 }
 
 func (a Authentication) StartSession(ctx context.Context, p d.Principal) (string, error) {
 	token := RandomToken()
-	return token, a.Tokens.PutSession(ctx, digest(token), Session{UserID: p.UserID, ExpiresAt: a.Accounts.Now().Add(SessionDuration)})
+	return token, a.Tokens.PutSession(ctx, digest(token), Session{UserID: p.UserID, CredentialVersion: p.CredentialVersion, ExpiresAt: a.Accounts.Now().Add(SessionDuration)})
 }
 func (a Authentication) Principal(ctx context.Context, token string) (p d.Principal, err error) {
 	if len(token) != 43 {
@@ -128,14 +129,14 @@ func (a Authentication) Principal(ctx context.Context, token string) (p d.Princi
 		return p, err
 	}
 	err = a.Accounts.Store.Read(ctx, func(r access.Reader) error {
-		user, err := access.Actor(r, d.Principal{UserID: session.UserID})
+		user, err := access.Actor(r, d.Principal{UserID: session.UserID, CredentialVersion: session.CredentialVersion})
 		if err != nil {
 			return err
 		}
-		if !user.Verified {
+		if !user.Verified || user.CredentialVersion != session.CredentialVersion {
 			return d.ErrUnauthenticated
 		}
-		p = d.Principal{UserID: user.ID, VerifiedEmail: user.Email}
+		p = d.Principal{UserID: user.ID, VerifiedEmail: user.Email, CredentialVersion: user.CredentialVersion}
 		return nil
 	})
 	return

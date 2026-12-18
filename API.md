@@ -64,3 +64,11 @@ The frontend invitation link survives Google sign-in and email sign-up. The serv
 - `POST /v1/organizations/{organizationId}/workshops/{workshopId}/team/{memberId}` accepts a UUID `requestId`, a workshop `role`, and a boolean `active`. It returns 204 after an authorized assignment or revocation. The use case rechecks organization membership, workshop scope and the requested role before writing.
 
 The team display name uses the stored name where present and falls back to the account email within the authorized team directory.
+
+### Personal and entity details
+
+All routes require the authenticated cookie session. Writes use POST and retain the configured origin check.
+
+- `GET /v1/account/profile` returns the signed-in user's name, email, phone, optional birth date, and sign-in method. `POST /v1/account/profile` accepts a partial update to `name`, `phone` and `birthDate`. Birth dates are ISO date-only strings. Send an empty string to clear the phone or birth date. Unknown fields are rejected.
+- `POST /v1/account/password` accepts `currentPassword` and `newPassword` for email/password accounts. The new password follows the existing policy. Success returns 204 and a fresh session cookie. Earlier sessions are invalidated through an account credential version checked on each protected operation. Older session records default to version zero.
+- `GET /v1/organizations/{organizationId}/details` and `GET /v1/organizations/{organizationId}/workshops/{workshopId}/details` return the allowed profile fields, effective role and `canEdit`. Use POST to the same path with a UUID `requestId` and a partial `profile`. Supported fields are `name`, `email`, `phone`, `address`, `complement`, `postalCode`, `municipality`, `province`, and `country`. Optional fields can be cleared with empty strings. Organization details require active organization membership, and workshop details require effective active workshop access. Organization updates require owner/admin. Workshop updates also allow the manager assigned to that workshop.

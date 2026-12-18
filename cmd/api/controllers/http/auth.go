@@ -58,6 +58,7 @@ func (a AuthRoutes) Register(engine *gin.Engine) {
 	group.GET("/auth/session", a.session)
 	group.POST("/organizations", limit, a.createOrganization)
 	a.inviteRoutes(group, limit)
+	a.detailRoutes(group, limit)
 }
 func authLimit() gin.HandlerFunc {
 	var mutex sync.Mutex
@@ -252,9 +253,14 @@ func (a AuthRoutes) session(c *gin.Context) {
 	}
 	items := make([]gin.H, 0, len(page.Items))
 	for _, item := range page.Items {
-		items = append(items, gin.H{"id": item.OrganizationID, "name": item.Name, "role": item.Role})
+		items = append(items, gin.H{"id": item.OrganizationID, "name": item.Name, "role": item.Role, "location": item.Location})
 	}
-	c.JSON(200, gin.H{"email": p.VerifiedEmail, "organizations": items, "nextCursor": page.Next})
+	profile, err := a.Auth.Accounts.PersonalProfile(c.Request.Context(), p)
+	if err != nil {
+		fail(c, err)
+		return
+	}
+	c.JSON(200, gin.H{"email": p.VerifiedEmail, "name": profile.Name, "organizations": items, "nextCursor": page.Next})
 }
 func (a AuthRoutes) createOrganization(c *gin.Context) {
 	p, err := a.principal(c)

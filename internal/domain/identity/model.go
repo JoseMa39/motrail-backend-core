@@ -18,7 +18,10 @@ const (
 	Viewer       Role = "viewer"
 )
 
-type Principal struct{ UserID, VerifiedEmail string }
+type Principal struct {
+	UserID, VerifiedEmail string
+	CredentialVersion     int64
+}
 type Assignment struct {
 	WorkshopID string
 	Role       Role
@@ -33,11 +36,13 @@ type Membership struct {
 	UpdatedAt      time.Time
 }
 type User struct {
-	ID, Name, Email string
-	Verified        bool
-	PasswordHash    string `json:"-"`
-	Organizations   []Membership
-	Version         int64
+	ID, Name, Email   string
+	Verified          bool
+	Phone, BirthDate  string
+	CredentialVersion int64
+	PasswordHash      string `json:"-"`
+	Organizations     []Membership
+	Version           int64
 }
 type Invitation struct {
 	ID, OrganizationID, Email, InviterID, Status, AcceptedUserID string

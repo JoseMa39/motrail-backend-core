@@ -80,7 +80,7 @@ func (a AuthRoutes) listWorkshops(c *gin.Context) {
 	}
 	items := make([]gin.H, 0, len(page.Items))
 	for _, item := range page.Items {
-		items = append(items, gin.H{"id": item.WorkshopID, "name": item.Name, "role": item.Role})
+		items = append(items, gin.H{"id": item.WorkshopID, "name": item.Name, "role": item.Role, "location": item.Location})
 	}
 	c.JSON(200, gin.H{"items": items, "nextCursor": page.Next})
 }

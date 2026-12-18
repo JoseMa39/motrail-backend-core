@@ -30,6 +30,9 @@ func Actor(r Reader, p identity.Principal) (identity.User, error) {
 	if errors.Is(err, identity.ErrNotFound) {
 		return user, identity.ErrUnauthenticated
 	}
+	if err == nil && user.CredentialVersion != p.CredentialVersion {
+		return identity.User{}, identity.ErrUnauthenticated
+	}
 	return user, err
 }
 
@@ -93,9 +96,9 @@ type Page[T any] struct {
 	Next  string
 }
 type Workspace struct {
-	OrganizationID, WorkshopID, Name string
-	Role                             identity.Role
-	Archived                         bool
+	OrganizationID, WorkshopID, Name, Location string
+	Role                                       identity.Role
+	Archived                                   bool
 }
 
 const PageSize = 50

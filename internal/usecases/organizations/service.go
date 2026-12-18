@@ -30,9 +30,6 @@ func (s Service) CreateOrganization(ctx context.Context, principal identity.Prin
 		if !owner.Verified || owner.Email != email {
 			return identity.ErrDenied
 		}
-		if err = tx.LockUser(owner); err != nil {
-			return err
-		}
 		prior, err := tx.Event(eventID)
 		if err == nil {
 			if prior.Action == "organization.created" && prior.OrganizationID == orgID && prior.TargetID == ownerID {
@@ -44,6 +41,12 @@ func (s Service) CreateOrganization(ctx context.Context, principal identity.Prin
 			return err
 		}
 		if err = tx.InsertOrganization(domain.Organization{ID: orgID, OwnerUserID: ownerID, Profile: profile, CreatedAt: now, UpdatedAt: now, Version: 1}); err != nil {
+			return err
+		}
+		owner.Organizations = append(owner.Organizations, identity.Membership{
+			OrganizationID: orgID, Role: identity.Owner, Active: true, UpdatedAt: now,
+		})
+		if err = tx.SaveUser(owner); err != nil {
 			return err
 		}
 		return tx.AppendEvent(policy.Event{ID: eventID, OrganizationID: orgID, ActorID: ownerID, TargetID: ownerID, Action: "organization.created", At: now})
@@ -79,7 +82,7 @@ func (s Service) ListOrganizations(ctx context.Context, p identity.Principal, af
 				page.Next = page.Items[access.PageSize-1].OrganizationID
 				break
 			}
-			page.Items = append(page.Items, access.Workspace{OrganizationID: org.ID, Name: org.Profile.Name, Role: policy.OrganizationRole(user, org)})
+			page.Items = append(page.Items, access.Workspace{OrganizationID: org.ID, Name: org.Profile.Name, Location: access.Location(org.Profile), Role: policy.OrganizationRole(user, org)})
 		}
 		return nil
 	})
@@ -103,4 +106,30 @@ func (s Service) OrganizationProfile(ctx context.Context, p identity.Principal, 
 		return nil
 	})
 	return
+}
+
+func (s Service) Details(ctx context.Context, principal identity.Principal, id string) (profile domain.Profile, role identity.Role, err error) {
+	err = s.Store.Read(ctx, func(r access.Reader) error {
+		user, err := access.Actor(r, principal)
+		if err != nil {
+			return err
+		}
+		org, assigned, err := access.Organization(r, id, user)
+		profile, role = org.Profile, assigned
+		return err
+	})
+	return
+}
+
+func (s Service) UpdateDetails(ctx context.Context, principal identity.Principal, request, id string, patch access.EntityProfile) error {
+	return s.Mutate(ctx, principal, policy.Event{ID: request, OrganizationID: id, TargetID: id, Action: "organization.updated"}, func(tx access.Transaction, _ identity.User, org domain.Organization, role identity.Role, now time.Time) error {
+		if !access.Administrator(role) {
+			return identity.ErrDenied
+		}
+		if err := patch.Apply(&org.Profile); err != nil {
+			return err
+		}
+		org.UpdatedAt = now
+		return tx.UpdateOrganization(org)
+	})
 }

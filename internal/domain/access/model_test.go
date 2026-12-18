@@ -19,7 +19,8 @@ func TestWorkspacePolicy(t *testing.T) {
 		historical bool
 		want       identity.Role
 	}{
-		{"implicit owner", identity.User{ID: "owner"}, workshops.Workshop{ID: "garage", OrganizationID: "north"}, false, identity.Owner},
+		{"owner membership", identity.User{ID: "owner", Organizations: parent(identity.Owner, true, "", false)}, workshops.Workshop{ID: "garage", OrganizationID: "north"}, false, identity.Owner},
+		{"owner metadata alone grants no access", identity.User{ID: "owner"}, workshops.Workshop{ID: "garage", OrganizationID: "north"}, false, ""},
 		{"implicit admin", identity.User{ID: "admin", Organizations: parent(identity.Admin, true, identity.Viewer, false)}, workshops.Workshop{ID: "garage", OrganizationID: "north"}, false, identity.Admin},
 		{"assigned mechanic", identity.User{ID: "member", Organizations: parent(identity.Member, true, identity.Mechanic, true)}, workshops.Workshop{ID: "garage", OrganizationID: "north"}, false, identity.Mechanic},
 		{"revoked parent", identity.User{ID: "member", Organizations: parent(identity.Member, false, identity.Mechanic, true)}, workshops.Workshop{ID: "garage", OrganizationID: "north"}, false, ""},
@@ -27,7 +28,7 @@ func TestWorkspacePolicy(t *testing.T) {
 		{"foreign workshop", identity.User{ID: "owner"}, workshops.Workshop{ID: "garage", OrganizationID: "south"}, false, ""},
 		{"archived manager", identity.User{ID: "member", Organizations: parent(identity.Member, true, identity.Manager, true)}, workshops.Workshop{ID: "garage", OrganizationID: "north", Archived: true}, true, identity.Manager},
 		{"archived viewer", identity.User{ID: "member", Organizations: parent(identity.Member, true, identity.Viewer, true)}, workshops.Workshop{ID: "garage", OrganizationID: "north", Archived: true}, true, ""},
-		{"archived active route", identity.User{ID: "owner"}, workshops.Workshop{ID: "garage", OrganizationID: "north", Archived: true}, false, ""},
+		{"archived active route", identity.User{ID: "owner", Organizations: parent(identity.Owner, true, "", false)}, workshops.Workshop{ID: "garage", OrganizationID: "north", Archived: true}, false, ""},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			if got := WorkshopRole(test.user, org, test.workshop, test.historical); got != test.want {

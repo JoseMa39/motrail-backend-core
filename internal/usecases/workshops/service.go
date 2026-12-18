@@ -106,7 +106,7 @@ func (s Service) ListWorkshops(ctx context.Context, p identity.Principal, orgID,
 					page.Next = page.Items[access.PageSize-1].WorkshopID
 					return nil
 				}
-				page.Items = append(page.Items, access.Workspace{OrganizationID: orgID, WorkshopID: workshop.ID, Name: workshop.Profile.Name, Role: role, Archived: workshop.Archived})
+				page.Items = append(page.Items, access.Workspace{OrganizationID: orgID, WorkshopID: workshop.ID, Name: workshop.Profile.Name, Location: access.Location(workshop.Profile), Role: role, Archived: workshop.Archived})
 			}
 			if len(workshops) < access.PageSize {
 				return nil
@@ -162,8 +162,53 @@ func (s Service) CheckWorkspace(ctx context.Context, p identity.Principal, orgID
 		if role == "" {
 			return identity.ErrNotFound
 		}
-		workspace = access.Workspace{OrganizationID: orgID, WorkshopID: id, Name: workshop.Profile.Name, Role: role, Archived: workshop.Archived}
+		workspace = access.Workspace{OrganizationID: orgID, WorkshopID: id, Name: workshop.Profile.Name, Location: access.Location(workshop.Profile), Role: role, Archived: workshop.Archived}
 		return nil
 	})
 	return
+}
+
+func (s Service) Details(ctx context.Context, principal identity.Principal, orgID, id string) (profile organizations.Profile, role identity.Role, err error) {
+	err = s.Store.Read(ctx, func(r access.Reader) error {
+		user, err := access.Actor(r, principal)
+		if err != nil {
+			return err
+		}
+		org, _, err := access.Organization(r, orgID, user)
+		if err != nil {
+			return err
+		}
+		workshop, err := r.Workshop(orgID, id)
+		if err != nil {
+			return err
+		}
+		role = policy.WorkshopRole(user, org, workshop, false)
+		if role == "" {
+			return identity.ErrNotFound
+		}
+		profile = workshop.Profile
+		return nil
+	})
+	return
+}
+
+func (s Service) UpdateDetails(ctx context.Context, principal identity.Principal, request, orgID, id string, patch access.EntityProfile) error {
+	return s.Mutate(ctx, principal, policy.Event{ID: request, OrganizationID: orgID, WorkshopID: id, TargetID: id, Action: "workshop.updated"}, func(tx access.Transaction, actor identity.User, org organizations.Organization, _ identity.Role, now time.Time) error {
+		workshop, err := tx.Workshop(org.ID, id)
+		if err != nil {
+			return err
+		}
+		role := policy.WorkshopRole(actor, org, workshop, false)
+		if role == "" {
+			return identity.ErrNotFound
+		}
+		if !access.Administrator(role) && role != identity.Manager {
+			return identity.ErrDenied
+		}
+		if err := patch.Apply(&workshop.Profile); err != nil {
+			return err
+		}
+		workshop.UpdatedAt = now
+		return tx.SaveWorkshop(workshop)
+	})
 }

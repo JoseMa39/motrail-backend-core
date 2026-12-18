@@ -68,12 +68,16 @@ func TestAuthWithMongoDB(t *testing.T) {
 	sender, google := &fakeMail{}, &fakeGoogle{}
 	router := NewRouter(nil)
 	const origin = "https://motrail.example.test"
-	AuthRoutes{Auth: identity.Authentication{Accounts: identity.Service{Scope: scope}, Tokens: persistence.Tokens{Store: store}},
+	auth := identity.Authentication{Accounts: identity.Service{Scope: scope}, Tokens: persistence.Tokens{Store: store}}
+	AuthRoutes{Auth: auth,
 		Organizations: organizations.Service{Scope: scope}, Origin: origin, Mail: sender, Google: google, InvitationMail: sender}.Register(router)
 
+	requestCount := 0
 	call := func(method, path, data, requestOrigin string, cookie *http.Cookie, status int) *httptest.ResponseRecorder {
 		t.Helper()
 		request := httptest.NewRequest(method, path, strings.NewReader(data))
+		requestCount++
+		request.RemoteAddr = fmt.Sprintf("192.0.2.%d:12345", requestCount)
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("Origin", requestOrigin)
 		if cookie != nil {
@@ -198,5 +202,79 @@ func TestAuthWithMongoDB(t *testing.T) {
 	if !strings.Contains(joined.Body.String(), orgID) {
 		t.Fatal("membership not granted")
 	}
+
+	account := "/v1/account/profile"
+	call("GET", account, "", origin, nil, 401)
+	call("POST", account, `{"email":"forged@example.test"}`, origin, ownerCookie, 400)
+	call("POST", account, `{"birthDate":"2999-01-01"}`, origin, ownerCookie, 400)
+	call("POST", account, `{"birthDate":"2000-02-31"}`, origin, ownerCookie, 400)
+	call("POST", account, `{"name":"Sample Owner","phone":"12345","birthDate":"1990-03-19"}`, origin, ownerCookie, 204)
+	personal := call("GET", account, "", origin, ownerCookie, 200)
+	if !strings.Contains(personal.Body.String(), "1990-03-19") || !strings.Contains(personal.Body.String(), "Sample Owner") {
+		t.Fatal(personal.Body.String())
+	}
+	directory := call("GET", orgPath+"/team", "", origin, ownerCookie, 200)
+	if strings.Contains(directory.Body.String(), "1990-03-19") {
+		t.Fatal("private date returned in team directory")
+	}
+	call("POST", account, `{"phone":"","birthDate":""}`, origin, ownerCookie, 204)
+	cleared := call("GET", account, "", origin, ownerCookie, 200)
+	if !strings.Contains(cleared.Body.String(), `"birthDate":""`) || !strings.Contains(cleared.Body.String(), "Sample Owner") {
+		t.Fatal(cleared.Body.String())
+	}
+
+	workshopID := workshopsPage.Items[0].ID
+	shopDetails := workshopRoute + "/" + workshopID + "/details"
+	orgDetails := orgPath + "/details"
+	otherScope := "/v1/organizations/outside/workshops/" + workshopID + "/details"
+	call("GET", otherScope, "", origin, ownerCookie, 400)
+	update := `{"requestId":"c6b7cd8d-b46e-4331-b125-b06442183169","profile":{"municipality":"Pinto","address":"Example 1"}}`
+	call("POST", shopDetails, update, origin, ownerCookie, 204)
+	persisted := call("GET", shopDetails, "", origin, ownerCookie, 200)
+	if !strings.Contains(persisted.Body.String(), "Pinto") || !strings.Contains(persisted.Body.String(), "Synthetic first workshop") {
+		t.Fatal(persisted.Body.String())
+	}
+	call("POST", orgDetails, `{"requestId":"c6b7cd8d-b46e-4331-b125-b06442183170","profile":{"legalName":"Denied"}}`, origin, ownerCookie, 400)
+	for _, role := range []domain.Role{domain.Viewer, domain.Manager} {
+		user := domain.User{ID: "test:" + string(role), Email: string(role) + "@example.test", Verified: true, Organizations: []domain.Membership{
+			{OrganizationID: orgID, Role: domain.Member, Active: true, Workshops: []domain.Assignment{{WorkshopID: workshopID, Role: role, Active: true}}},
+		}}
+		if err := store.Write(ctx, func(tx access.Transaction) error { return tx.SaveUser(user) }); err != nil {
+			t.Fatal(err)
+		}
+		token, err := auth.StartSession(ctx, domain.Principal{UserID: user.ID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cookie := &http.Cookie{Name: sessionCookie, Value: token}
+		call("GET", shopDetails, "", origin, cookie, 200)
+		expected := 403
+		if role == domain.Manager {
+			expected = 204
+		}
+		patch := `{"requestId":"c6b7cd8d-b46e-4331-b125-b06442183171","profile":{"address":""}}`
+		call("POST", shopDetails, patch, origin, cookie, expected)
+		call("POST", orgDetails, strings.Replace(patch, "83171", "83172", 1), origin, cookie, 403)
+		call("POST", otherScope, strings.Replace(patch, "83171", "83173", 1), origin, cookie, 400)
+	}
+	shop := call("GET", shopDetails, "", origin, ownerCookie, 200)
+	if !strings.Contains(shop.Body.String(), `"address":""`) || !strings.Contains(shop.Body.String(), "Pinto") {
+		t.Fatal(shop.Body.String())
+	}
+
+	password := "/v1/account/password"
+	payload = `{"currentPassword":"long synthetic password","newPassword":"another synthetic password"}`
+	call("POST", password, payload, origin, googleCookie, 403)
+	call("POST", password, `{"currentPassword":"wrong","newPassword":"another synthetic password"}`, origin, ownerCookie, 403)
+	otherSession := call("POST", "/v1/auth/login", `{"email":"new@example.test","password":"long synthetic password"}`, origin, nil, 204).Result().Cookies()[0]
+	rotated := call("POST", password, payload, origin, ownerCookie, 204).Result().Cookies()[0]
+	if rotated.Value == ownerCookie.Value {
+		t.Fatal("session token not rotated")
+	}
+	call("GET", account, "", origin, rotated, 200)
+	call("GET", account, "", origin, ownerCookie, 401)
+	call("GET", account, "", origin, otherSession, 401)
+	call("POST", "/v1/auth/login", `{"email":"new@example.test","password":"long synthetic password"}`, origin, nil, 401)
+	call("POST", "/v1/auth/login", `{"email":"new@example.test","password":"another synthetic password"}`, origin, nil, 204)
 
 }

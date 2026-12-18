@@ -19,7 +19,7 @@ func (t Tokens) TakeTicket(ctx context.Context, id, kind string, now time.Time) 
 	return
 }
 func (t Tokens) PutSession(ctx context.Context, id string, session identity.Session) error {
-	_, err := t.DB.Collection("authSessions").InsertOne(ctx, bson.M{"_id": id, "userid": session.UserID, "expiresat": session.ExpiresAt})
+	_, err := t.DB.Collection("authSessions").InsertOne(ctx, bson.M{"_id": id, "userid": session.UserID, "credentialversion": session.CredentialVersion, "expiresat": session.ExpiresAt})
 	return translate(err)
 }
 func (t Tokens) Session(ctx context.Context, id string, now time.Time) (session identity.Session, err error) {
